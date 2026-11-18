@@ -8,11 +8,21 @@
 <rect x="902.5" y="567.5" width="20" height="20" fill="#d9d5c8" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
 <rect x="605" y="50" width="285" height="520" fill="#bfe6d6" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
 <rect x="890" y="100" width="27.5" height="430" fill="#bfe6d6" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
-<rect x="90" y="50" width="355" height="350" fill="#b9d6f2" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="90" y="41" width="355" height="359" fill="#b9d6f2" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="445" y="80" width="40" height="290" fill="#b9d6f2" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="390" y="370" width="145" height="170" fill="#b9d6f2" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="535" y="488" width="30" height="52" fill="#b9d6f2" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="610" y="370.5" width="34.75" height="115" fill="#6cc9a6" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
 <rect x="609.5" y="40" width="91" height="105" fill="#6cc9a6" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
 <rect x="703" y="40" width="91" height="105" fill="#6cc9a6" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
 <rect x="796.5" y="40" width="91" height="105" fill="#6cc9a6" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
 <rect x="800" y="212.5" width="122.5" height="125" fill="#6cc9a6" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="392.75" y="491" width="37" height="57.5" fill="#7fb2e5" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="435.75" y="491" width="37" height="57.5" fill="#7fb2e5" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="478.75" y="491" width="37" height="57.5" fill="#7fb2e5" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="521.75" y="491" width="37" height="57.5" fill="#7fb2e5" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="425.25" y="370.5" width="34.75" height="115" fill="#7fb2e5" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="495.25" y="370.5" width="34.75" height="115" fill="#7fb2e5" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
 <rect x="192.5" y="337.5" width="260" height="30" fill="#7fb2e5" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
 <rect x="207.5" y="40" width="45" height="32" fill="#7fb2e5" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
 <rect x="380" y="40" width="60" height="53.5" fill="#7fb2e5" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
@@ -27,7 +37,16 @@
 <rect x="76.25" y="410" width="148.5" height="65" fill="#e8e4d6" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
 <rect x="421.25" y="410" width="148.5" height="65" fill="#e8e4d6" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
 <rect x="766.25" y="410" width="148.5" height="65" fill="#e8e4d6" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
-<rect x="607.5" y="147.5" width="185" height="235" fill="#f6dfb4" stroke="#444" stroke-width="0.7" stroke-dasharray="6 4" fill-opacity="0.25"/>
+<rect x="610" y="370.5" width="34.75" height="115" fill="#f6dfb4" stroke="#444" stroke-width="0.7" stroke-dasharray="6 4" fill-opacity="0.25"/>
+<rect x="607.5" y="145" width="155" height="344" fill="#f6dfb4" stroke="#444" stroke-width="0.7" stroke-dasharray="6 4" fill-opacity="0.25"/>
+<rect x="395" y="548.5" width="32.5" height="14" fill="#d8c8a8" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="438" y="548.5" width="32.5" height="14" fill="#d8c8a8" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="481" y="548.5" width="32.5" height="14" fill="#d8c8a8" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="524" y="548.5" width="32.5" height="14" fill="#d8c8a8" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="530" y="385.5" width="80" height="85" fill="#c8c8c8" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="460" y="385.5" width="115" height="85" fill="#a8a8a8" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="575" y="385.5" width="20" height="85" fill="#a8a8a8" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
+<rect x="595" y="385.5" width="15" height="85" fill="#a8a8a8" stroke="#444" stroke-width="0.7" fill-opacity="0.8"/>
 <text x="380" y="190" font-size="12" text-anchor="middle" fill="#111">Pi 5 on the screen</text>
 <text x="140" y="350" font-size="12" text-anchor="middle" fill="#111">Pi board</text>
 <text x="325" y="210" font-size="12" text-anchor="middle" fill="#111">heat block</text>

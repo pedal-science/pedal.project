@@ -62,6 +62,8 @@ FAN_SCREWS = ((12.0, 12.0), (-12.0, -12.0))   # two of the fan's three holes, aw
 # the Pi and the Pi board.  (x, mm above the Pi board's top).  Round, so a coin cannot get in.
 EXHAUST = ((53.0, 5.1), (64.6, 5.1))
 FLOOR = 2.5                        # the face's thickness, both makers
+LINK_Y = 77.6                      # the two flat cables' centre line (phase 5, 2026-11-18); 77.6
+                                   # rather than 77 keeps the Pi board's J4 clear of its header
 
 W = D = H = CX = 0.0
 CASE: dict = {}
@@ -112,9 +114,36 @@ def build(name):
          "heat", "#f3c2b0", "on the base plate, pad on top; position est.")
 
     # --- the Pi board (a HAT on the Pi's header) ---------------------------------------
+    # Its outline (pedal-codec, Board_Outline_PiBoard_1590DD, phase 5, 2026-11-18): the first
+    # rectangle, a strip to the right that takes the Pi's two right-hand mounting holes (x 87.5)
+    # and stops short of Hammond's rear middle pillar, a tab in front of the Pi's USB and Ethernet
+    # block that carries the two flat-cable sockets, and in front of them a strip along the tab's
+    # front edge for the four plugs (the fan's beside the fan, then the footswitches' 1 to 3).
     PB_TOP = PI_Z - 11.0                                   # a HAT sits 11 mm from the Pi
-    part("Pi board", 12, 83, 2, 72, PB_TOP - 1.6, PB_TOP, "piboard", "#b9d6f2",
+    part("Pi board", 12, 83, 0.2, 72, PB_TOP - 1.6, PB_TOP, "piboard", "#b9d6f2",
          "cut out around the heat block")
+    part("Pi board, right strip", 83, 91, 8, 66, PB_TOP - 1.6, PB_TOP, "piboard", "#b9d6f2",
+         "the Pi's mounting holes at x 87.5")
+    part("Pi board, tab", 72, 101, 66, 100, PB_TOP - 1.6, PB_TOP, "piboard", "#b9d6f2",
+         "in front of the Pi's USB and Ethernet block")
+    part("Pi board, plug strip", 101, 107, 89.6, 100, PB_TOP - 1.6, PB_TOP, "piboard",
+         "#b9d6f2", "the right-hand end of the plugs' row")
+    # JST S2B-XH-A, side entry: 7.4 wide, its body 11.5 deep from 2.3 behind its pins, 6.1 high,
+    # opening to the front.  Its pins are at y 92.5, clear of the flat-cable sockets, so its body
+    # ends 1.7 mm past the board's front edge.  A plug in it stands about 2.8 mm proud of the
+    # opening (est.), and its wires leave from there.
+    for i, (what, px) in enumerate((("fan", 75.0), ("footswitch 1", 83.6), ("footswitch 2", 92.2),
+                                     ("footswitch 3", 100.8))):
+        part(f"Pi board J{(9, 5, 6, 7)[i]}, {what}'s plug", px - 2.45, px + 4.95, 90.2, 101.7,
+             PB_TOP, PB_TOP + 6.1, "piboard", "#7fb2e5", "S2B-XH-A")
+        part(f"{what}'s lead, plugged in", px - 2.0, px + 4.5, 101.7, 104.5, PB_TOP + 0.6,
+             PB_TOP + 5.6, "lead", "#d8c8a8", "XHP-2 housing; its wires turn up from here")
+    # JUSHUO AFA07 flat-cable sockets, 2.5 mm high, 7 mm deep, 23 mm long with their nails,
+    # both opening toward +x.  J4 (to the control board) sits behind J3 (to the audio board).
+    part("Pi board J4, control link", 79.05, 86.0, LINK_Y - 11.5, LINK_Y + 11.5, PB_TOP,
+         PB_TOP + 2.5, "piboard", "#7fb2e5", "AFA07, mouth at x 86")
+    part("Pi board J3, audio link", 93.05, 100.0, LINK_Y - 11.5, LINK_Y + 11.5, PB_TOP,
+         PB_TOP + 2.5, "piboard", "#7fb2e5", "AFA07, mouth at x 100")
     part("Pi board header socket", PIX + 6.5, PIX + 58.5, PIY + 49.5, PIY + 55.5, PB_TOP,
          PI_Z - 8.5 + 6.0, "piboard", "#7fb2e5")
     # SHOU HAN TYPE-C 16PIN L8.35: 8.94 x 3.26, 8.35 long, its mouth about 2.5 past the
@@ -131,6 +160,8 @@ def build(name):
     part("audio board", 115.0, 172.0, 2, 106, AB_TOP - 1.6, AB_TOP, "audio", "#bfe6d6")
     part("audio board, mic tongue", 172.0, 177.5, 12, 98, AB_TOP - 1.6, AB_TOP, "audio",
          "#bfe6d6")
+    part("audio board J1, link", 116.0, 122.95, LINK_Y - 11.5, LINK_Y + 11.5, AB_TOP,
+         AB_TOP + 2.5, "audio", "#6cc9a6", "AFA07, mouth at x 116")
     # Neutrik NMJ6HCD2 (drawing ST-NMJ6HCD2): 18.2 wide, 15.67 tall, 20.6 behind the wall,
     # its axis 7.53 above the board; an 11.4 mm hole.  18.7 apart leaves 0.5 between bodies.
     for name, cx in JACKS:
@@ -152,8 +183,28 @@ def build(name):
     # front of it (the owner, 2026-11-14).  The board starts behind the rear sockets and
     # stops short of the mic socket, so nothing of it is above either.  Positions are a
     # proposal: encoder at (131.1, 30), buttons at (125, 55) and (141, 55).
-    part("control board and its parts", 115.5, 152.5, 21.5, 68.5, H - 10.5, H, "control",
+    # Since phase 5 (2026-11-18) it reaches forward to y 89.8, so its flat-cable socket (J1, on
+    # its underside, opening toward -x) is in front of the Pi's USB block, where the cable can
+    # rise; and it stops at x 146.5, short of footswitch 3.
+    part("control board and its parts", 115.5, 146.5, 21.0, 89.8, H - 10.5, H, "control",
          "#f6dfb4", "board 7 mm below the face; pin ends 1.9 mm below it")
+    part("control board J1, link", 116.0, 122.95, LINK_Y - 11.5, LINK_Y + 11.5,
+         H - 8.6 - 2.5, H - 8.6, "control", "#f6dfb4", "AFA07 on the underside")
+
+    # --- the two flat cables (16-way, 1.0 mm, 17 mm wide) ---------------------------------
+    # Both cross the strip in front of the Pi's USB and Ethernet block.  The audio link lies
+    # flat from the Pi board's J3 to the audio board's J1; the control link starts behind it at
+    # J4, passes over J3 and rises between footswitch 2 and the audio board to the control
+    # board's underside.
+    cy0, cy1 = LINK_Y - 8.5, LINK_Y + 8.5
+    part("audio link cable", 100.0, 116.0, cy0, cy1, PB_TOP + 0.6, PB_TOP + 2.5, "cable",
+         "#c8c8c8", "a 30 mm cable, its slack as a low hump")
+    part("control link cable, low", 86.0, 109.0, cy0, cy1, PB_TOP + 2.6, PB_TOP + 4.0, "cable",
+         "#a8a8a8", "over J3")
+    part("control link cable, rising", 109.0, 113.0, cy0, cy1, PB_TOP + 2.6, H - 9.6, "cable",
+         "#a8a8a8")
+    part("control link cable, high", 113.0, 116.0, cy0, cy1, H - 11.6, H - 9.6, "cable",
+         "#a8a8a8", "into the control board's J1")
 
     # --- the fan ------------------------------------------------------------------------
     fx, fy = fan_centre()
@@ -172,6 +223,9 @@ def fan_centre():
 ALLOWED = {
     frozenset(("heat block", "Pi board")),             # the cut-out
     frozenset(("Pi board header socket", "Pi header pins")),
+    # The cable runs under the control board's edge into the socket on its underside; the
+    # block for the board includes its pins' ends, which are not at that edge.
+    frozenset(("control link cable, high", "control board and its parts")),
 }
 SAME_GROUP_OK = {"pi", "piboard", "audio", "control", "case", "fan"}
 
@@ -228,7 +282,7 @@ def svg():
          f'<rect x="{ox}" y="{oy}" width="{n(W * S)}" height="{n(D * S)}" rx="8" fill="none" '
          f'stroke="#333" stroke-width="1.5"/>']
     order = {"case": 0, "piboard": 1, "audio": 1, "heat": 2, "pi": 3, "fs": 4, "control": 5,
-             "fan": 2}
+             "fan": 2, "cable": 6, "lead": 6}
     for p in sorted(PARTS, key=lambda q: (order[q["group"]], q["z"][0])):
         x0, x1 = p["x"]
         y0, y1 = p["y"]

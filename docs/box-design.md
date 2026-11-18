@@ -55,16 +55,26 @@ extra screw holes for them.
 
 | Board | Where | Held by | Carries |
 |---|---|---|---|
-| **Audio board** | Rear right and the right end of the front strip: about 60 × 104 mm (x 112–172, y 2–106), near the base plate | The three ¼″ sockets' nuts on the rear wall and the mic socket's two screws on the right wall | Guitar in, EXT FS and stereo out on the rear wall; the mic combo socket on the right wall; the guitar buffer, the mic preamp, the codec (TAC5212), the output stage, the two bypass relays, the analogue supplies. Nothing digital but the codec's own lines |
-| **Pi board** | Under the Pi, as a HAT: about 71 × 71 mm (x 12–83, y 2–73) | The Pi's 40-pin header and the Pi's mounting holes | The USB-C power socket and the MIDI 3.5 mm socket on the rear wall; the RP2350 with its flash and crystal; the MIDI optocoupler; the HAT+ ID EEPROM; the plugs for the footswitches, the control board, the link and the fan. A cut-out under the Pi's processor for the heat block |
-| **Control board** | Under the face, rear right, behind the rear sockets: 37 × 47 mm (x 115.5–152.5, y 21.5–68.5), 7 mm below the face | The encoder's nut | The encoder, the two buttons with a lamp in front of each, and one flat cable to the Pi board |
+| **Audio board** | Rear right and the right end of the front strip: 57 × 104 mm (x 115–172, y 2–106) and a tongue to x 177.5 for the mic socket, near the base plate | The three ¼″ sockets' nuts on the rear wall and the mic socket's two screws on the right wall | Guitar in, EXT FS and stereo out on the rear wall; the mic combo socket on the right wall; the guitar buffer, the mic preamp, the codec (TAC5212), the output stage, the two bypass relays, the analogue supplies. Nothing digital but the codec's own lines |
+| **Pi board** | Under the Pi, as a HAT: 71 × 72 mm under the Pi (x 12–83, y 0.2–72), a strip to the right for the Pi's right-hand holes (to x 91), and a tab in front of the Pi's USB block (x 72–101, y 66–100, its front edge to x 107) for the two flat-cable sockets and the four plugs | The Pi's 40-pin header and the Pi's mounting holes | The USB-C power socket and the MIDI 3.5 mm socket on the rear wall; the RP2350 with its flash and crystal; the MIDI optocoupler; the HAT+ ID EEPROM; the plugs for the footswitches, the control board, the link and the fan. A cut-out under the Pi's processor for the heat block |
+| **Control board** | Under the face, rear right, behind the rear sockets: 31 × 69 mm (x 115.5–146.5, y 21.0–89.8), 7 mm below the face; it reaches forward so its flat-cable socket is in front of the Pi's USB block | The encoder's nut | The encoder, the two buttons with a lamp in front of each, and one flat cable to the Pi board |
 
 - **The link** between the Pi board and the audio board is one short flat cable across the front
   of the Pi: the audio clocks and data (I2S), I2C, 5 V, 3.3 V, ground, the two EXT FS lines and
   the relay's control. It is the only place the two boards' grounds meet.
 - **The footswitches** keep their solder lugs and get bought two-wire leads, soldered to the lugs
-  (six joints) and plugged into the Pi board's front edge. A strip board with board-pin
-  footswitches would remove those joints; it is decided when the parts are chosen.
+  (six joints) and plugged into the Pi board's front edge: four side-entry XH plugs in a row
+  along the front of its tab, the fan's (J9) beside the fan, then footswitch 1's, 2's and 3's
+  (J5–J7). A strip board with board-pin footswitches would remove those joints; it is decided
+  when the parts are chosen.
+- **Both flat cables cross the strip in front of the Pi's USB and Ethernet block**, on one centre
+  line, y 77.6 (`LINK_Y` in `enclosure/src/box_layout.py`). The link lies flat from the Pi
+  board's J3 (mouth at x 100) to the audio board's J1 (mouth at x 116): both sockets on their
+  boards' tops, facing each other, so it is a same-side (Type A) cable about 30 mm long. The
+  control link starts behind it, at the Pi board's J4 (mouth at x 86), passes over J3 and rises
+  between footswitch 2 and the audio board into the control board's J1, on that board's
+  underside: an opposite-side (Type B) cable, about 60 mm. Lengths to be tried with a strip of
+  card in the test case before the cables are bought.
 - **Why the Pi board is a HAT.** The Pi hangs from the screen with its header pointing at the base
   plate, and a board on that header sits 4.4 mm above the base plate, the same height as the
   audio board. No 40-way ribbon is needed, which the fit study found had nowhere to go: its plug
@@ -110,10 +120,12 @@ Why this order:
   pin 1 and pin 14 on pin 3, which are both grounds: each supply is shorted to ground instead,
   which the Pi board's input protection and the Pi's own 3.3 V regulator have to survive. That
   matters because of the next point.
-- **Each conductor carries one net; the Pi board's pin numbers are not yet fixed.** Both sockets
-  are bottom-contact. Whether the Pi board's pin 1 or its pin 16 meets the audio board's pin 1
-  depends on which way the two sockets face and on whether the bought cable has its contacts on
-  the same side at both ends. That is settled when both boards are laid out, and written here.
+- **Each conductor carries one net, and the Pi board's pin k meets the audio board's pin 17 − k**
+  (settled at layout, 2026-11-18). Both sockets are bottom-contact, on their boards' tops, and
+  face each other across the strip in front of the Pi's USB block, so a straight same-side
+  (Type A) cable turns the order round. The Pi board's J3 is drawn with its pins numbered the
+  other way (`Conn_01x16_MountingPin_Reversed` in `pedal-codec.kicad_sym`), so its pin 1 is +5V
+  and its pin 16 GND, and each net meets itself.
 
 Not on the cable: whether a plug is in the guitar socket (the codec reads the socket's contact on
 its GPIO2, and the Pi reads the codec over I2C), and the codec's interrupt (a test point).
@@ -126,8 +138,9 @@ cross a cable.
 
 Decided 2026-11-16, when the Pi board's and the control board's schematics were drawn
 (`pedal-codec/hardware/pi-board/` J4, `pedal-codec/hardware/control-board/` J1). Pin numbers are
-the control board's socket's; which end of the Pi board's socket meets them is settled at layout,
-as for the link above.
+the control board's socket's, and the Pi board's are the same (settled at layout, 2026-11-18):
+the Pi board's J4 is on its top and the control board's J1 on its underside, so the
+opposite-side (Type B) cable that rises between them joins pin k to pin k.
 
 | Pin | Net | What it is |
 |---|---|---|
@@ -276,7 +289,7 @@ air in through a thin dust filter, and vents only in the rear wall.
 | | |
 |---|---|
 | Fan | One, 30 × 30 × 10 mm, 5 V, two wires. Sunon's MF30100V2-1000U-A99 is the kind: 80 mA, 4.7 cubic feet a minute, 21 dB(A), 9,500 rpm, by Element14's listing |
-| Where | Lying on the base plate, between footswitches 1 and 2 (its centre 34.5 mm left of the case's centre line), 2.5 mm in front of the Pi board and so beside its plug, J9. Its top is 11 mm above the base plate; the footswitches' bodies end 14.5 mm above it |
+| Where | Lying on the base plate, between footswitches 1 and 2 (its centre 34.5 mm left of the case's centre line), 2.5 mm in front of the Pi board, with its plug (J9, the first of the four on the front of the Pi board's tab) 2.8 mm to its right. Its top is 11 mm above the base plate; the footswitches' bodies end 14.5 mm above it |
 | Filter | A 1 mm sheet of fan filter mesh, 30 × 30 mm, between the fan and the base plate, clamped by the fan's screws. It is inside the case, so it cannot be knocked off; cleaning it means taking the base off. For the test case, the foam pad of an Adda GRM40 (a 40 mm fan filter) cut to 30 mm, since no thin mesh was found at a UK shop ([box-order.md](box-order.md)) |
 | Held by | Two M2.5 × 20 mm pan-head screws through the base plate, the filter and two of the fan's three holes, with nuts on top. The Sunon has a hole in three corners only, the fourth carrying its lead, so the screws use the diagonal away from the lead (24 mm apart) |
 | Air in | Six ⌀8 mm holes in the base plate under the fan's blades, on a 21 mm circle: 302 mm² |
@@ -617,7 +630,7 @@ case, the firmware and the device configuration are here.
 | 2 | **Parts and the mechanical model** (started: `enclosure/src/box_layout.py`). With the fan, the vents and the lamps since 2026-11-16, and one fan on the base plate since 2026-11-17; still to do: the three measurements in "Needed from the owner" and the order of assembly. Every socket, switch and connector chosen with its datasheet drawing and its LCSC number; the case, the Pi, the screen and the three boards modelled in `enclosure/` in plan and section; the assembly order walked through in the model | The mic socket's fit, every height and the order of assembly are shown to work, and the model gives the board outlines and the hole table |
 | 3 | **A test case.** One 1590DD drilled and coated from the hole table; dummy boards cut from card or printed, with the real sockets, the lamps and the fan, tried in it. **The case is ordered** ([box-order.md](box-order.md)): from Tayda on 2026-11-17, matte black, drilled from drill template 37371 on the case and the base plate, and the name printed on the face; Tayda says 3-4 business days to make it, then DHL's 2-4 days. The sockets, the lamps and the fan were ordered the same day: from LCSC, the Neutrik sockets from sellers in the UK on eBay, and the fan and its fixings from Rapid | The owner has a made case that everything fits |
 | 4 | **Schematics**: the audio board cut from pedal-codec's phase 2 sheets, the Pi board new, the control board; ngspice for what changed. **Done 2026-11-16**: the owner looked over all three, and the decisions of that day are drawn (pedal-codec, plan.md) | The owner has reviewed the PDFs |
-| 5 | **Layouts**, four layers for the audio board, checked in the model | DRC clean; the owner has reviewed the plots and the boards in the case model |
+| 5 | **Layouts**, four layers for the audio board, checked in the model. **Started 2026-11-18:** all three boards placed, each from an outline in the model's frame, the model checked again with the Pi board's new tab and plugs and the link line at y 77.6; routing after the owner's review of the placement (pedal-codec, plan.md) | DRC clean; the owner has reviewed the plots and the boards in the case model |
 | 6 | **Order** the boards, assembled. Agents prepare; the owner orders | Ordered |
 | 7 | **Bring-up**: the boards on the bench, then in the case; the firmware moved to the Pi board's pins; the codec's overlay and configuration in `rtpi` and here | The pedal plays, every control works |
 | 8 | **Measure in the box**: noise, heat and the fan's noise at each speed, Wi-Fi range, a kick on each plug | Numbers in `bench-results/` |
