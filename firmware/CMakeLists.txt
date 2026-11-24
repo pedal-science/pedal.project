@@ -31,14 +31,16 @@ add_executable(pedal-firmware
 )
 
 # The firmware carries the commit it was built from, "-dirty" if the tree was
-# (docs/working-across-repos.md, rule 5); HELLO sends it as fw_version. It is read at configure
-# time, and build.sh configures on every build, so it follows the tree.
-execute_process(
-    COMMAND git describe --always --dirty --abbrev=7
-    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    OUTPUT_VARIABLE PEDAL_FW_VERSION
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_QUIET)
+# (docs/working-across-repos.md, rule 5); HELLO sends it as fw_version. Exported builds can pass
+# -DPEDAL_FW_VERSION=<commit> since an exported archive has no .git directory.
+if(NOT DEFINED PEDAL_FW_VERSION OR PEDAL_FW_VERSION STREQUAL "")
+    execute_process(
+        COMMAND git describe --always --dirty --abbrev=7
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        OUTPUT_VARIABLE PEDAL_FW_VERSION
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+endif()
 if(NOT PEDAL_FW_VERSION)
     set(PEDAL_FW_VERSION "unknown")
 endif()

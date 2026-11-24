@@ -124,3 +124,13 @@ For high-frame-rate video synchronization (`comms/video/shoot-plan.md`), wire a 
 series resistor between Pico **GP13 (physical pin 17)** and **GND (physical pin 18)**. It pulses for
 40 ms within microseconds of any raw footswitch rising edge and for 20 ms (configurable) on
 `PROTO_CFG_SLATE_PULSE` (`POST /shoot/slate`).
+
+## Building on piv and flashing over USB from vip
+
+`firmware/setup-toolchain.sh` installs the pinned Pico SDK (`2.3.1`), `picotool` (`2.3.1`), and the
+ARM toolchain packages under `~/pico/` on `piv` (which can be deleted and recreated at any time).
+`scripts/deploy-firmware` builds `pedal-firmware.uf2` on `piv`, streams it with `picotool` and
+`libusb-1.0` to `vip`, and flashes the Pico over USB (`usbfs`, since `vip`'s trimmed kernel omits
+`CONFIG_USB_STORAGE`) when a USB data cable connects `vip`'s USB-A port to the Pico's micro-B
+socket. Pass `--build-only` to stage on `piv` while `vip` is offline, then `--flash-staged` once
+`vip` is reachable.

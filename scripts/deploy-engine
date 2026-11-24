@@ -1,44 +1,77 @@
 #!/usr/bin/env bash
-# scripts/deploy-engine [--host vip] [--commit <rev>] [--no-tests] — build namchain from a commit
-# and install it on a Core host.
+# scripts/deploy-engine [--host vip] [--builder piv|colima] [--commit <rev>]
+#                       [--no-tests] [--build-only] [--install-staged <commit|latest>]
+# Build namchain from a commit and install it on a Core host.
 #
-# vip has no compiler, so for vip it's built on the Mac, in the image build's container
-# (devices/common/image/build-namchain, on the snapshot in devices/vip/image.lock and with the flags
-# in devices/vip/image.env): exactly as the engine on vip's card was built. piv builds it itself, in
-# a dedicated tree (~/pedal-build/namchain), never the dev checkout. pro (x86-64) builds it itself
-# too, from the commit's exported tree sent from the Mac (so the commit needn't be pushed), clean each
-# time, with the flags in devices/pro/build.env, and won't build while namchaind is running. Either way the tests run, then
-# it's installed into /opt/namchain/<commit>/, /opt/namchain/current swapped to it, namchain's own
-# unit installed (packaging/systemd/namchaind.service; devices/common adds the pedal's drop-in), a
-# TCP token made if there's none (normally it's installed from 1Password: docs/vip-image.md),
-# namchaind restarted, and devices/<host>/components.lock updated. It holds the host's lock
-# throughout (scripts/host-lock).
+# vip has no compiler. By default (--builder piv), vip's binaries are built natively
+# on piv (aarch64, with devices/vip/image.env flags) and streamed to vip; --builder colima
+# builds in the Mac's container instead. piv builds in ~/pedal-build/namchain; pro (x86-64) builds
+# itself cleanly from an exported commit. With --build-only, binaries are built and staged on piv
+# without touching vip or taking host-lock, so --install-staged can install them once vip is back.
+# Installs go into /opt/namchain/<commit>/, swap /opt/namchain/current, update the systemd unit,
+# make a TCP token if missing, restart namchaind, and update devices/<host>/components.lock.
 set -euo pipefail
 
 ARGS=("$@")
 HOST=vip
+BUILDER=
 REV=origin/main
 TESTS=1
+BUILD_ONLY=0
+INSTALL_STAGED=
+
+need_arg() {
+  if [[ $1 -lt 2 ]]; then
+    echo "deploy-engine: $2 requires an argument" >&2
+    exit 2
+  fi
+}
+
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --host) HOST=$2; shift ;;
-    --commit) REV=$2; shift ;;
+    --host) need_arg $# "$1"; HOST=$2; shift ;;
+    --builder) need_arg $# "$1"; BUILDER=$2; shift ;;
+    --commit) need_arg $# "$1"; REV=$2; shift ;;
     --no-tests) TESTS=0 ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    --build-only) BUILD_ONLY=1 ;;
+    --install-staged) need_arg $# "$1"; INSTALL_STAGED=$2; shift ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
 done
 [[ $HOST == piv || $HOST == vip || $HOST == pro ]] || { echo "deploy-engine: piv, vip or pro" >&2; exit 2; }
-[[ ${PEDAL_HOST_LOCK:-} == "$HOST" ]] || exec "$(dirname "$0")/host-lock" --host "$HOST" -- "$0" "${ARGS[@]}"
+if [[ -z $BUILDER ]]; then
+  BUILDER=$([[ $HOST == vip ]] && echo piv || echo self)
+elif [[ $HOST == vip ]]; then
+  [[ $BUILDER == piv || $BUILDER == colima ]] || { echo "deploy-engine: --builder for vip must be piv or colima" >&2; exit 2; }
+fi
+if (( BUILD_ONLY )) && [[ $HOST != vip || $BUILDER != piv ]]; then
+  echo "deploy-engine: --build-only requires --host vip --builder piv" >&2
+  exit 2
+fi
+if [[ -n $INSTALL_STAGED ]] && [[ $HOST != vip || $BUILDER != piv ]]; then
+  echo "deploy-engine: --install-staged requires --host vip --builder piv" >&2
+  exit 2
+fi
+if (( BUILD_ONLY )) && [[ -n $INSTALL_STAGED ]]; then
+  echo "deploy-engine: --build-only and --install-staged cannot be used together" >&2
+  exit 2
+fi
+
+if (( ! BUILD_ONLY )) && [[ ${PEDAL_HOST_LOCK:-} != "$HOST" ]]; then
+  exec "$(dirname "$0")/host-lock" --host "$HOST" -- "$0" ${ARGS[@]+"${ARGS[@]}"}
+fi
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST")
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[1;31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
 
-busy=$("${SSH[@]}" "pgrep -a -f 'namchain-soak|stress-ng|cyclictest' | grep -v pgrep" || true)
-[[ -z $busy ]] || die "$HOST is busy:"$'\n'"$busy"
+if (( ! BUILD_ONLY )); then
+  busy=$("${SSH[@]}" "pgrep -a -f 'namchain-soak|stress-ng|cyclictest' | grep -v pgrep" || true)
+  [[ -z $busy ]] || die "$HOST is busy:"$'\n'"$busy"
+fi
 
 # On the host: install a staged engine (bin/, packaging/, MANIFEST in the directory given), swap
 # current to it, and restart namchaind.
@@ -153,6 +186,112 @@ printf 'commit=%s\nrev=%s\nbuilt=%s\nhost=%s\nkernel=%s\nflags=%s\n' "$commit" "
   "$(date -u +%FT%TZ)" "$(hostname)" "$(uname -r)" "$flags" > "$stage/MANIFEST"
 REMOTE
   "${SSH[@]}" "bash -s -- \"\$HOME/pedal-build/stage\" $commit" <<<"$INSTALL"
+elif [[ $BUILDER == piv ]]; then
+  on_piv_script() {
+    local script=$1
+    shift
+    if [[ $(hostname -s) == piv ]]; then
+      bash -c "$script" _ "$@"
+    else
+      local cmd
+      cmd="bash -c $(printf '%q' "$script") _"
+      if (( $# > 0 )); then
+        cmd="$cmd$(printf ' %q' "$@")"
+      fi
+      ssh -o BatchMode=yes -o ConnectTimeout=10 piv "$cmd"
+    fi
+  }
+
+  commit=
+  if [[ -z $INSTALL_STAGED ]]; then
+    NC=${NAMCHAIN_REPO:-$("$REPO/scripts/workspace" root --repo namchain)}
+    # shellcheck disable=SC1091
+    source "$REPO/devices/$HOST/image.env"
+    git -C "$NC" fetch -q origin >/dev/null 2>&1 || true
+    full=$(git -C "$NC" rev-parse --verify "$REV^{commit}") || die "no commit $REV in $NC"
+    commit=${full:0:7}
+    # shellcheck disable=SC1091
+    source "$REPO/devices/common/image/export.sh"
+    W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+    log "exporting $REV ($commit) and building on piv for $HOST ($NAMCHAIN_CXXFLAGS)"
+    export_tree "$NC" "$full" "$W/src"
+
+    remote_build=$(cat <<'REMOTE'
+set -euo pipefail
+commit=$1
+full=$2
+tests=$3
+flags=$4
+bins=$5
+
+base="$HOME/pedal-build/vip-namchain"
+work="$base/$commit"
+stage_root="$base/stage"
+stage="$stage_root/$commit"
+
+rm -rf "$work"
+mkdir -p "$work/src"
+tar -xzf - -C "$work/src"
+
+cd "$work/src"
+cmake -S . -B ../build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS=$flags" \
+  -DNAMCHAIN_BUILD_TESTS=ON -DNAMCHAIN_BUILD_TOOLS=ON > ../build-configure.log 2>&1 \
+  || { tail -30 ../build-configure.log >&2; exit 1; }
+grep -qE 'A2 planar NEON: +ON|A2 planar: +ON' ../build-configure.log \
+  || { echo "planar kernels are off" >&2; exit 1; }
+jobs=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+cmake --build ../build -j"$jobs" > ../build.log 2>&1 \
+  || { tail -40 ../build.log >&2; exit 1; }
+if [[ $tests == 1 ]]; then
+  cmake -S vendor/NeuralAmpModelerCore -B ../build/namcore-ref -DCMAKE_BUILD_TYPE=Release > ../ref.log 2>&1 \
+    && cmake --build ../build/namcore-ref --target render -j2 >> ../ref.log 2>&1 \
+    || { tail -30 ../ref.log >&2; exit 1; }
+  (cd ../build && ctest --output-on-failure > ../test.log 2>&1) \
+    || { tail -60 ../test.log >&2; exit 1; }
+  tail -3 ../test.log >&2
+fi
+
+rm -rf "$stage"
+mkdir -p "$stage/bin" "$stage/packaging"
+for b in $bins; do cp "../build/$b" "$stage/bin/"; done
+cp packaging/systemd/namchaind.service "$stage/packaging/"
+printf 'commit=%s\nrev=%s\nbuilt=%s\nhost=%s\nkernel=\n' "$commit" "$commit" \
+  "$(date -u +%FT%TZ)" "piv (native aarch64 for vip)" > "$stage/MANIFEST"
+ln -sfn "$commit" "$stage_root/latest"
+echo "staged namchain $commit at $stage"
+REMOTE
+)
+
+    (cd "$W/src" && COPYFILE_DISABLE=1 tar --no-xattrs -czf - .) \
+      | on_piv_script "$remote_build" "$commit" "$full" "$TESTS" "$NAMCHAIN_CXXFLAGS" "${BINS[*]}"
+
+    if (( BUILD_ONLY )); then
+      printf 'staged commit %s on piv:~/pedal-build/vip-namchain/stage/%s\n' "$commit" "$commit"
+      printf 'once %s is online, install with:\n  scripts/deploy-engine --host %s --builder piv --install-staged %s\n' \
+        "$HOST" "$HOST" "$commit"
+      exit 0
+    fi
+  fi
+
+  STAGE_NAME=${INSTALL_STAGED:-$commit}
+  log "streaming staged namchain '$STAGE_NAME' from piv to $HOST"
+  stream_stage=$(cat <<'REMOTE'
+set -euo pipefail
+name=$1
+stage_dir=$(readlink -f "$HOME/pedal-build/vip-namchain/stage/$name")
+[[ -d $stage_dir && -f $stage_dir/MANIFEST && -d $stage_dir/bin ]] \
+  || { echo "staged namchain not found on piv: $HOME/pedal-build/vip-namchain/stage/$name" >&2; exit 1; }
+tar -C "$stage_dir" -czf - .
+REMOTE
+)
+  on_piv_script "$stream_stage" "$STAGE_NAME" \
+    | "${SSH[@]}" "rm -rf /tmp/namchain-stage && mkdir -p /tmp/namchain-stage && tar -xzf - -C /tmp/namchain-stage && sed -i \"s|^kernel=\$|kernel=\$(uname -r)|\" /tmp/namchain-stage/MANIFEST"
+
+  resolved_commit=$("${SSH[@]}" "sed -n 's/^commit=//p' /tmp/namchain-stage/MANIFEST | head -n 1")
+  [[ -n $resolved_commit ]] || die "missing commit= in /tmp/namchain-stage/MANIFEST"
+  log "installing $resolved_commit on $HOST"
+  "${SSH[@]}" bash -s -- /tmp/namchain-stage "$resolved_commit" <<<"$INSTALL"
+  "${SSH[@]}" "rm -rf /tmp/namchain-stage"
 else
   NC=${NAMCHAIN_REPO:-$("$REPO/scripts/workspace" root --repo namchain)}
   # shellcheck disable=SC1091
