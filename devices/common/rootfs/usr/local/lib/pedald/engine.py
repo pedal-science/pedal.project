@@ -181,7 +181,7 @@ class EngineClient:
             return self.call("rig.cool")
         return self.call("rig.cool", rig=rig)
 
-    def rig_switch(self, rig, fallback=True, tag=None):
+    def rig_switch(self, rig, fallback=True, tag=None, trigger_ns=None, trigger_source=None):
         """Make a rig audible: a handover when it is warm, a publish when it is not.
 
         This is what a footswitch press asks for. A warm rig answers `switched` `warm` with
@@ -200,7 +200,19 @@ class EngineClient:
         compile. A warm rig ignores it and says so (`switched: warm`, `lite_first: false`) rather
         than obeying it, so asking on every press is safe.
         """
-        return self.call("rig.switch", rig=rig, fallback=bool(fallback), lite_first=True, **_tagged(tag))
+        params = _tagged(tag)
+        if trigger_ns is not None:
+            params["trigger_ns"] = int(trigger_ns)
+        if trigger_source:
+            params["trigger_source"] = str(trigger_source)
+        return self.call("rig.switch", rig=rig, fallback=bool(fallback), lite_first=True, **params)
+
+    def record_mark(self, label, trigger_ns=None):
+        """Record a named trace marker on namchaind while engine.record(trace=True) is running."""
+        params = {"action": "mark", "label": str(label)}
+        if trigger_ns is not None:
+            params["trigger_ns"] = int(trigger_ns)
+        return self.call("engine.record", **params)
 
     def rig_apply(self, document, tag=None, if_seq=None):
         """Publish a whole document. A stale `if_seq` is the refusal `conflict`, and nothing changes."""

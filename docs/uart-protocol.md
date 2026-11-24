@@ -141,14 +141,14 @@ available only to whoever swaps the ends the other way round.
 |---|---|---|---|
 | 0x01 | `HELLO` | Pico → Core | `ver_major`, `ver_minor`, `caps` u16 LE, `fw_version` str8 |
 | 0x02 | `WELCOME` | Core → Pico | `ver_major`, `ver_minor`, `heartbeat_ms` u16 LE, `service_version` str8 |
-| 0x03 | `EVENT` | Pico → Core | `seq`, `source`, `kind`, `a`, `b` |
+| 0x03 | `EVENT` | Pico → Core | `seq`, `source`, `kind`, `a`, `b`, optional `edge_age_us` u16 LE |
 | 0x04 | `ACK` | Core → Pico | `seq` |
 | 0x05 | `STATE` | Core → Pico | `flags`, `rig_index` i8, `bank_index` i8, `bank_size` u8, `rig_name` str8 |
 | 0x06 | `PING` | either | `nonce` |
 | 0x07 | `PONG` | either | `nonce` |
 | 0x08 | `ERROR` | either | `code`, `text` str8 |
 | 0x09 | `LOG` | Pico → Core | reserved |
-| 0x0A | `CFG` | Core → Pico | reserved |
+| 0x0A | `CFG` | Core → Pico | `subcmd` u8, optional subcmd data (`0x01` = `SLATE_PULSE`, `duration_ms` u8) |
 | 0x0B | `BATTERY` | Pico → Core | `psu_present` u8, `rail_mv` u16 LE — proposed (battery meter, plan Phase 4) |
 | other | — | — | ignore |
 
@@ -201,15 +201,16 @@ table, not the Pico's — that is what makes USB MIDI a firmware-only change lat
 
 **Footswitches send what a MIDI controller would** (draft 2, U8; **decided 2026-10-06**).
 Footswitches 1–3 send `cc` 80, 81 and 82, the general-purpose switch controllers, with `b` 127
-for a press and 0 for its release. The Pico **takes a short press on the release of its own
-switch**, so a hold is a hold rather than a tap followed by one: the release sends 127 and then 0,
-the same pair a MIDI controller sends. A hold on the right-hand switch (cc 80) sends one
-`bypass_toggle` at 1 s and its release sends 0 only, so it is never also a tap; the service turns
-that into its tuner, which mutes the rig until there is a relay. The service's map turns every
-`cc` and `pc` into an action (`pedal-service.md`); by default 80 is `rig_down`, 81 `rig_up`, and
-82 is the assignable one. A press on the pedal and the same controller from the MIDI Commander
-are then the same message, byte for byte apart from `source`. The semantic kinds stay for what
-only the Pico can say: the panel's choices (step 7), and the hold's `bypass_toggle`. `source`
+for a press and 0 for its release. Rig-switching footswitches (`cc` 81 and 82) fire immediately on
+**press** once debounced (carrying the optional trailing `edge_age_us` u16 LE delta from the raw
+mechanical contact opening to debounce completion so the Core host can reconstruct the true press
+instant). Only the right-hand switch (`cc` 80, `BYPASS_SWITCH`) **takes a short press on release**,
+so a 1 s hold can send `bypass_toggle` without tapping first and its release sends 0 only; the
+service turns that into its tuner, which mutes the rig until there is a relay. The service's map
+turns every `cc` and `pc` into an action (`pedal-service.md`); by default 80 is `rig_down`, 81
+`rig_up`, and 82 is the assignable one. A press on the pedal and the same controller from the MIDI
+Commander are then the same message, byte for byte apart from `source`. The semantic kinds stay for
+what only the Pico can say: the panel's choices (step 7), and the hold's `bypass_toggle`. `source`
 stays on every event, so a map that wants to treat a footswitch differently from the same
 controller over MIDI can key on it without a wire change.
 

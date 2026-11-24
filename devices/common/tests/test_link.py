@@ -142,6 +142,23 @@ class LinkOverPty(unittest.TestCase):
     def test_send_with_no_port_is_a_no_op(self):
         self.link.send(b"nothing happens")                  # must not raise
 
+    def test_event_frames_are_stamped_with_monotonic_raw_ns(self):
+        session = protocol.Session(self.link.send)
+        self.link.attach(session)
+        self.assertTrue(self.link.open_port())
+        os.write(self.master, protocol.frame(protocol.HELLO, bytes([2, 0, 0, 0]) + protocol.str8("0.1", 16)))
+        self.link.poll(0.5)
+        self.link.take_messages()
+
+        os.write(self.master, protocol.frame(protocol.EVENT, bytes([1, 1, 0x10, 81, 127, 0x10, 0x27])))
+        self.link.poll(0.5)
+        messages = self.link.take_messages()
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0]["type"], protocol.EVENT)
+        self.assertEqual(messages[0]["edge_age_us"], 10000)
+        self.assertIsInstance(messages[0]["rx_ns"], int)
+        self.assertGreater(messages[0]["rx_ns"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -60,14 +60,20 @@ enum proto_event_source {
 // whose major version is not ours, which is a protocol error and not a session.
 #define PROTO_ERR_VERSION 1u
 
+// CFG subcommands (Core -> Pico).
+#define PROTO_CFG_SLATE_PULSE 0x01u
+
 typedef void (*proto_send_fn)(const uint8_t *data, size_t len);
+typedef void (*proto_cfg_fn)(uint8_t subcmd, const uint8_t *data, size_t len);
 
 void proto_init(proto_send_fn send, uint16_t caps, const char *fw_version);
+void proto_set_cfg_handler(proto_cfg_fn handler);
 void proto_on_byte(uint8_t byte);
 void proto_tick(uint32_t now_ms);
 
 bool proto_session_up(void);
 bool proto_send_event(uint8_t kind, uint8_t a, uint8_t b, uint8_t source);
+bool proto_send_event_timed(uint8_t kind, uint8_t a, uint8_t b, uint8_t source, uint16_t edge_age_us);
 
 uint8_t proto_state_flags(void);
 int8_t proto_state_rig_index(void);

@@ -38,7 +38,7 @@ from . import resume as resume_mod
 from . import sse
 from .engine import EngineClient, EngineError
 from .httpd import File, Server, Stream
-from .link import Link
+from .link import Link, monotonic_raw_ns
 
 VERSION = "pedald 0.1"
 #: The version of what views read from this service (docs/pedal-service.md).
@@ -685,6 +685,7 @@ class Service:
                             # is exactly what a footswitch is. Nothing here is a second mapping: the
                             # tables decide what an event means, whoever sent it.
                             "POST /event": self.handle_event,
+                            "POST /shoot/slate": self.handle_shoot_slate,
                             "GET /pedal": self.handle_pedal,
                             "PUT /pedal": self.handle_pedal,
                             "GET /events": self.handle_events,
@@ -867,17 +868,25 @@ class Service:
             self.log(f"event {event.get('kind')}: unknown kind, ignored")
             return None
         a, b = event.get("a", 0), event.get("b", 0)
-        self.log(f"event {kind} a={a} b={b} source={event.get('source')} seq={event.get('seq')}")
+        edge_age_us = event.get("edge_age_us")
+        age_suffix = f" edge_age_us={edge_age_us}" if isinstance(edge_age_us, int) else ""
+        self.log(f"event {kind} a={a} b={b} source={event.get('source')} seq={event.get('seq')}{age_suffix}")
+        trigger_source = via or SOURCES.get(event.get("source"), "unknown")
+        if isinstance(event.get("rx_ns"), int):
+            age_ns = max(0, int(edge_age_us)) * 1000 if isinstance(edge_age_us, int) else 0
+            trigger_ns = max(0, event["rx_ns"] - age_ns)
+        elif isinstance(event.get("trigger_ns"), int):
+            trigger_ns = event["trigger_ns"]
+        else:
+            trigger_ns = monotonic_raw_ns()
         # While the tuner is up (the pedal's bypass until there is a relay), a switch's press
         # leaves it and does nothing else. The release that ends the hold is not a press: the
         # Pico sends only 0 for it. A parameter CC is a sweep, not a switch.
         if self.tuner and (kind == "pc" or (kind == "cc" and int(b) >= 64)) \
                 and (via == "http" or event.get("source") == 1):
-            self.set_tuner(False, cause={"source": via or SOURCES.get(event.get("source"), "unknown"),
-                                         "kind": kind, "a": a, "b": b})
-            cause = {"source": via or SOURCES.get(event.get("source"), "unknown"),
-                     "kind": kind, "a": a, "b": b,
-                     "label": cause_label(kind, a, b, via or SOURCES.get(event.get("source"), "unknown"))}
+            self.set_tuner(False, cause={"source": trigger_source, "kind": kind, "a": a, "b": b})
+            cause = {"source": trigger_source, "kind": kind, "a": a, "b": b,
+                     "label": cause_label(kind, a, b, trigger_source)}
             if client:
                 cause["client"] = client
             self.publish("action", {"cause": cause, "action": {"action": "tuner", "on": False},
@@ -890,8 +899,9 @@ class Service:
             self.set_tuner(action["on"])
             result = {"ok": True, "on": action["on"]}
         elif action["action"] == "load":
-            tag = f"load:{via or SOURCES.get(event.get('source'), 'unknown')}"
-            result = self.load_rig(action["rig"], tag) or {"ok": True, "rig": action["rig"]}
+            tag = f"load:{trigger_source}"
+            result = self.load_rig(action["rig"], tag, trigger_ns=trigger_ns,
+                                   trigger_source=trigger_source) or {"ok": True, "rig": action["rig"]}
         elif action["action"] == "block":
             result = self.toggle_block(action["element"])
         elif action["action"] == "param":
@@ -934,7 +944,7 @@ class Service:
         self.publish("tuner", event)
         self.publish_changes()
 
-    def load_rig(self, name, tag="load"):
+    def load_rig(self, name, tag="load", trigger_ns=None, trigger_source=None):
         """Make a rig audible, with `rig.switch`: a handover if the engine holds it warm, a
         publish if it does not.
 
@@ -967,7 +977,12 @@ class Service:
         # in the warm set (its reply does not say, and the warm set would compile it again).
         playing = self.status.get("rig_name") if isinstance(self.status, dict) else None
         try:
-            reply = self.engine.rig_switch(rig, tag=tag)
+            switch_kwargs = {"tag": tag}
+            if trigger_ns is not None:
+                switch_kwargs["trigger_ns"] = trigger_ns
+            if trigger_source:
+                switch_kwargs["trigger_source"] = trigger_source
+            reply = self.engine.rig_switch(rig, **switch_kwargs)
         except EngineError as exc:
             if exc.code != "warm_disabled":
                 self.log(f"rig.switch {rig} refused: {exc.code}: {exc.message}")
@@ -1212,6 +1227,37 @@ class Service:
         except LoopUnavailable as exc:
             return 503, {"error": str(exc)}
         return 200, {"ok": True, "kind": event["kind"], "result": result}
+
+    def handle_shoot_slate(self, request):
+        """`POST /shoot/slate`: flash the Pico Sync LED and mark namchaind's trace together."""
+        try:
+            body = json.loads(request.body or b"{}")
+        except (ValueError, AttributeError):
+            return 400, {"error": "the body must be a JSON object"}
+        if not isinstance(body, dict):
+            return 400, {"error": "the body must be a JSON object"}
+        label = body.get("label", "slate")
+        if not isinstance(label, str) or not label.strip():
+            return 400, {"error": "'label' must be a non-empty string"}
+        duration_ms = body.get("duration_ms", 20)
+        if isinstance(duration_ms, bool) or not isinstance(duration_ms, int) or not (1 <= duration_ms <= 255):
+            return 400, {"error": "'duration_ms' must be an integer in 1..255"}
+
+        def fire():
+            t_ns = monotonic_raw_ns()
+            pico_sent = self.session.send_slate_pulse(duration_ms)
+            try:
+                mark = self.engine.record_mark(label, trigger_ns=t_ns)
+            except EngineError as exc:
+                mark = {"ok": False, "code": exc.code, "message": exc.message}
+            return t_ns, pico_sent, mark
+
+        try:
+            t_ns, pico_sent, mark = self.on_loop(fire)
+        except LoopUnavailable as exc:
+            return 503, {"error": str(exc)}
+        return 200, {"ok": True, "label": label, "t_ns": t_ns, "duration_ms": duration_ms,
+                     "pico_sent": pico_sent, "mark": mark}
 
     # ------------------------------------------------------------------ the tuner
     def handle_tuner(self, request):

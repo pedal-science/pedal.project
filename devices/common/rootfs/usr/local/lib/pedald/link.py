@@ -20,6 +20,14 @@ import termios
 import time
 
 
+def monotonic_raw_ns():
+    """CLOCK_MONOTONIC_RAW nanoseconds (shared clock domain with namchaind)."""
+    clock = getattr(time, "CLOCK_MONOTONIC_RAW", None)
+    if clock is not None:
+        return time.clock_gettime_ns(clock)
+    return time.monotonic_ns()
+
+
 class Link:
     """A UART that reconnects itself. Attach a session with `attach()` before polling."""
 
@@ -151,11 +159,15 @@ class Link:
         if not data:
             self._drop("end of file")
             return
+        rx_ns = monotonic_raw_ns()
         self.bytes_in += len(data)
         self.last_rx_at = time.monotonic()
         if self.session is not None:
             messages = self.session.feed(data)
             if messages:                      # a session that returns nothing is a session too
+                for msg in messages:
+                    if isinstance(msg, dict) and msg.get("type") == 0x03:
+                        msg["rx_ns"] = rx_ns
                 self.inbox.extend(messages)
 
     def take_messages(self):

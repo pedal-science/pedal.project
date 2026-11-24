@@ -83,12 +83,22 @@ static void link_send(const uint8_t *data, size_t len) {
     uart_write_blocking(LINK_UART, data, len);
 }
 
+static void on_cfg(uint8_t subcmd, const uint8_t *data, size_t len) {
+    if (subcmd == PROTO_CFG_SLATE_PULSE) {
+        uint32_t dur_ms = (len >= 1 && data[0] > 0) ? data[0] : SYNC_LED_SLATE_MS;
+        sync_led_pulse(dur_ms);
+        printf("sync: slate pulse %lu ms\n", (unsigned long)dur_ms);
+    }
+}
+
 int main(void) {
     stdio_init_all();
     link_setup();
 
+    sync_led_init();
     footswitch_init();
     proto_init(link_send, BOARD_CAPS, PEDAL_FW_VERSION);
+    proto_set_cfg_handler(on_cfg);
     printf("fw: %s, protocol %u.%u on UART0 GP%d/GP%d at %u baud\n", PEDAL_FW_VERSION,
            PROTO_VERSION_MAJOR, PROTO_VERSION_MINOR, LINK_TX_PIN, LINK_RX_PIN, LINK_BAUD);
 
@@ -99,9 +109,11 @@ int main(void) {
             proto_on_byte((uint8_t)uart_getc(LINK_UART));
         }
 
-        uint32_t now = to_ms_since_boot(get_absolute_time());
-        proto_tick(now);
-        footswitch_poll(now);
+        uint64_t now_us = time_us_64();
+        uint32_t now_ms = (uint32_t)(now_us / 1000ull);
+        proto_tick(now_ms);
+        footswitch_poll_us(now_us);
+        sync_led_tick(now_us);
 
         // The bench's stand-in for the controls.
         int c = getchar_timeout_us(0);
@@ -114,6 +126,10 @@ int main(void) {
                 break;
             case 'b':
                 proto_send_event(PROTO_EV_BYPASS_TOGGLE, 0, 0, PROTO_SRC_UNKNOWN);
+                break;
+            case 's':
+                sync_led_pulse(SYNC_LED_SLATE_MS);
+                printf("sync: manual slate pulse\n");
                 break;
             case '?':
                 printf("proto: frames ok=%lu bad=%lu events lost=%lu session=%u rig=%d name='%s'\n",

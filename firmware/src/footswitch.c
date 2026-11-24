@@ -23,28 +23,26 @@ static const uint8_t pins[FOOTSWITCH_COUNT] = {12, 10, 11};
 // A reading has to hold this long to count. The 100 nF at each switch takes the fastest bounce;
 // footswitches bounce far worse than panel buttons, and 10-20 ms is the handoff's window. Ten
 // keeps the press inside D10's 50 ms with room for the link and the switch.
-#define DEBOUNCE_MS 10u
+#define DEBOUNCE_US 10000ull
 
-// A press is taken when the switch is released, not when it goes down: a hold is then a hold,
-// and not a tap followed by a hold. A short release sends the press message (cc 127) and then its
-// release (0); a release after the hold sends only 0, so a hold never also taps.
-//
-// The bypass hold is a long press on the right-hand switch (index 0, GP12, cc 80). It sends one
-// `bypass_toggle` while the switch is still down, which the pedal service turns into its tuner
-// (the tuner node mutes the rig; there is no relay yet). The other two step rigs, so a long press
-// on either would step one before it did anything else.
+// Rig-switching switches (index 1 = middle cc 81, index 2 = left cc 82) fire immediately on
+// debounced press so there is zero foot-release latency. Only the bypass switch (index 0, GP12,
+// cc 80) waits for release so a 1 s hold enters the tuner without tapping first.
 #define BYPASS_SWITCH 0u
-#define LONG_PRESS_MS 1000u
+#define LONG_PRESS_US 1000000ull
 
 static struct {
-    bool raw;          // the last sample, true while pressed
-    bool pressed;      // the debounced state
-    uint32_t since_ms; // when raw last changed
-    uint32_t down_ms;  // when the debounced press began
-    bool long_done;    // this press has already been taken as a long press
+    bool raw;             // the last sample, true while pressed
+    bool pressed;         // the debounced state
+    bool edge_seen;       // first rising edge seen while !pressed
+    uint64_t since_us;    // when raw last changed
+    uint64_t raw_edge_us; // first rising contact edge for the pending press
+    uint64_t down_us;     // when the debounced press began
+    bool long_done;       // this press has already been taken as a long press
 } sw[FOOTSWITCH_COUNT];
 
-static uint32_t last_poll_ms;
+static bool sync_led_active;
+static uint64_t sync_led_off_us;
 
 static bool read_pressed(unsigned i) {
 #if PRESS_OPENS
@@ -58,6 +56,41 @@ static bool read_pressed(unsigned i) {
 #endif
 }
 
+static void sync_led_pulse_at(uint64_t now_us, uint32_t duration_ms) {
+    if (duration_ms == 0u) {
+        return;
+    }
+    uint64_t off_us = now_us + (uint64_t)duration_ms * 1000ull;
+    if (!sync_led_active || (int64_t)(off_us - sync_led_off_us) > 0) {
+        sync_led_off_us = off_us;
+    }
+    sync_led_active = true;
+    gpio_put(SYNC_LED_PIN, 1);
+}
+
+void sync_led_init(void) {
+    gpio_init(SYNC_LED_PIN);
+    gpio_set_dir(SYNC_LED_PIN, GPIO_OUT);
+    gpio_put(SYNC_LED_PIN, 0);
+    sync_led_active = false;
+    sync_led_off_us = 0;
+}
+
+void sync_led_pulse(uint32_t duration_ms) {
+    sync_led_pulse_at(time_us_64(), duration_ms);
+}
+
+void sync_led_tick(uint64_t now_us) {
+    if (sync_led_active && (int64_t)(now_us - sync_led_off_us) >= 0) {
+        gpio_put(SYNC_LED_PIN, 0);
+        sync_led_active = false;
+    }
+}
+
+bool sync_led_on(void) {
+    return sync_led_active;
+}
+
 void footswitch_init(void) {
     for (unsigned i = 0; i < FOOTSWITCH_COUNT; i++) {
         gpio_init(pins[i]);
@@ -65,31 +98,48 @@ void footswitch_init(void) {
         gpio_pull_up(pins[i]);
     }
     sleep_ms(2);  // let the pull-ups charge the 100 nF before the first reading
-    uint32_t now = to_ms_since_boot(get_absolute_time());
+    uint64_t now_us = time_us_64();
     for (unsigned i = 0; i < FOOTSWITCH_COUNT; i++) {
         // A switch held at power-up is taken as already down: it is not a press. Its release
         // still sends the cc's 0, which acts on nothing.
         sw[i].raw = sw[i].pressed = read_pressed(i);
-        sw[i].since_ms = now;
-        sw[i].down_ms = now;
+        sw[i].edge_seen = false;
+        sw[i].since_us = now_us;
+        sw[i].raw_edge_us = now_us;
+        sw[i].down_us = now_us;
         sw[i].long_done = true;
     }
-    last_poll_ms = now;
-    printf("fs: footswitches 1/2/3 on GP%u/GP%u/GP%u, a press %s, the hold is a %u ms press on %u\n",
-           pins[0], pins[1], pins[2], PRESS_OPENS ? "opens" : "closes", LONG_PRESS_MS,
-           BYPASS_SWITCH + 1);
+    printf("fs: footswitches 1/2/3 on GP%u/GP%u/GP%u, a press %s, hold on %u (%lu ms), sync LED on GP%u\n",
+           pins[0], pins[1], pins[2], PRESS_OPENS ? "opens" : "closes", BYPASS_SWITCH + 1,
+           (unsigned long)(LONG_PRESS_US / 1000ull), SYNC_LED_PIN);
 }
 
-static void on_change(unsigned i, bool pressed, uint32_t now_ms) {
+static void on_change(unsigned i, bool pressed, uint64_t now_us) {
     uint8_t cc = (uint8_t)(CC_FIRST + i);
     printf("fs: %u %s\n", i + 1, pressed ? "down" : "up");
+    if (i != BYPASS_SWITCH) {
+        if (pressed) {
+            uint64_t age = (now_us >= sw[i].raw_edge_us) ? (now_us - sw[i].raw_edge_us) : 0ull;
+            uint16_t age_u16 = (age > 65535ull) ? 65535u : (uint16_t)age;
+            if (age_u16 == 0u) {
+                age_u16 = 1u;
+            }
+            sw[i].down_us = now_us;
+            proto_send_event_timed(PROTO_EV_CC, cc, 127, PROTO_SRC_FOOTSWITCH, age_u16);
+        } else {
+            sw[i].edge_seen = false;
+            proto_send_event(PROTO_EV_CC, cc, 0, PROTO_SRC_FOOTSWITCH);
+        }
+        return;
+    }
+
     if (pressed) {
-        // A press is only recorded here. It is registered on release, so a hold is a hold and
-        // not a tap followed by one.
-        sw[i].down_ms = now_ms;
+        // Bypass switch only: registered on release so a 1 s hold enters the tuner cleanly.
+        sw[i].down_us = now_us;
         sw[i].long_done = false;
         return;
     }
+    sw[i].edge_seen = false;
     if (!sw[i].long_done) {
         // The short release is the press: the same pair a MIDI switch sends, 127 then 0.
         proto_send_event(PROTO_EV_CC, cc, 127, PROTO_SRC_FOOTSWITCH);
@@ -97,24 +147,26 @@ static void on_change(unsigned i, bool pressed, uint32_t now_ms) {
     proto_send_event(PROTO_EV_CC, cc, 0, PROTO_SRC_FOOTSWITCH);
 }
 
-void footswitch_poll(uint32_t now_ms) {
-    if (now_ms == last_poll_ms) {
-        return;  // once a millisecond is plenty
-    }
-    last_poll_ms = now_ms;
-
+void footswitch_poll_us(uint64_t now_us) {
     for (unsigned i = 0; i < FOOTSWITCH_COUNT; i++) {
         bool raw = read_pressed(i);
+        if (raw && !sw[i].pressed && !sw[i].edge_seen) {
+            sw[i].edge_seen = true;
+            sw[i].raw_edge_us = now_us;
+            sync_led_pulse_at(now_us, SYNC_LED_PRESS_MS);
+        }
         if (raw != sw[i].raw) {
             sw[i].raw = raw;
-            sw[i].since_ms = now_ms;
-        } else if (raw != sw[i].pressed && now_ms - sw[i].since_ms >= DEBOUNCE_MS) {
+            sw[i].since_us = now_us;
+        } else if (raw != sw[i].pressed && now_us - sw[i].since_us >= DEBOUNCE_US) {
             sw[i].pressed = raw;
-            on_change(i, raw, now_ms);
+            on_change(i, raw, now_us);
+        } else if (!raw && !sw[i].pressed && sw[i].edge_seen && now_us - sw[i].since_us >= DEBOUNCE_US) {
+            sw[i].edge_seen = false;
         }
 
         if (i == BYPASS_SWITCH && sw[i].pressed && !sw[i].long_done &&
-            now_ms - sw[i].down_ms >= LONG_PRESS_MS) {
+            now_us - sw[i].down_us >= LONG_PRESS_US) {
             // Taken while the switch is still down, so the player hears it without letting go.
             // The service turns this into its tuner, whose node a client mounts to mute the rig;
             // a relay comes with step 6. The release that follows this sends 0 only, so the hold
@@ -124,6 +176,10 @@ void footswitch_poll(uint32_t now_ms) {
             proto_send_event(PROTO_EV_BYPASS_TOGGLE, 0, 0, PROTO_SRC_FOOTSWITCH);
         }
     }
+}
+
+void footswitch_poll(uint32_t now_ms) {
+    footswitch_poll_us((uint64_t)now_ms * 1000ull);
 }
 
 bool footswitch_pressed(unsigned index) {

@@ -520,6 +520,23 @@ class EngineClientTest(unittest.TestCase):
         self.assertTrue(client.status()["ok"])
         self.assertEqual(engine.connections, 2)     # the first connection was replaced
 
+    def test_rig_switch_and_record_mark_carry_timing_fields(self):
+        engine = self.start_engine()
+        client = self.start_client(engine)
+
+        client.rig_switch("b.json", trigger_ns=987654321, trigger_source="footswitch")
+        req = engine.requests[-1][1]
+        self.assertEqual(req["method"], "rig.switch")
+        self.assertEqual(req["trigger_ns"], 987654321)
+        self.assertEqual(req["trigger_source"], "footswitch")
+
+        client.record_mark("slate_head", trigger_ns=123456789)
+        mark_req = engine.requests[-1][1]
+        self.assertEqual(mark_req["method"], "engine.record")
+        self.assertEqual(mark_req["action"], "mark")
+        self.assertEqual(mark_req["label"], "slate_head")
+        self.assertEqual(mark_req["trigger_ns"], 123456789)
+
 
 if __name__ == "__main__":
     unittest.main()

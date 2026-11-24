@@ -335,6 +335,27 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.session.feed(frame(LOG, b"\x01")), [{"type": LOG}])
         self.assertEqual(self.session.feed(frame(CFG, b"\x02")), [{"type": CFG}])
 
+    def test_event_decodes_optional_edge_age_us(self):
+        link = Link()
+        session = Session(link)
+        # 7-byte payload carries trailing edge_age_us u16 LE (12000 us = 0x2EE0 -> 0xE0, 0x2E).
+        data = frame(EVENT, bytes([4, 1, 0x10, 81, 127, 0xE0, 0x2E]))
+        self.assertEqual(
+            session.feed(data),
+            [{"type": EVENT, "seq": 4, "source": 1, "kind": 0x10, "a": 81, "b": 127, "edge_age_us": 12000}],
+        )
+
+    def test_send_slate_pulse_requires_session_and_sends_cfg(self):
+        link = Link()
+        session = Session(link)
+        self.assertFalse(session.send_slate_pulse(20))
+        self.assertEqual(link.raw, [])
+
+        session.feed(hello())
+        link.raw.clear()
+        self.assertTrue(session.send_slate_pulse(25))
+        self.assertEqual(link.payloads(CFG), [bytes([protocol.CFG_SLATE_PULSE, 25])])
+
 
 if __name__ == "__main__":
     unittest.main()

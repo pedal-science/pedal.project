@@ -13,6 +13,7 @@
 #define QUEUE_MAX 16u
 
 static proto_send_fn send_bytes;
+static proto_cfg_fn cfg_handler;
 static uint16_t caps;
 static char fw_version[16];
 
@@ -35,6 +36,7 @@ static struct {
     uint8_t a;
     uint8_t b;
     uint8_t source;
+    uint16_t edge_age_us;
     uint8_t tries;
     uint32_t due_ms;
 } ev;
@@ -47,6 +49,7 @@ struct queued {
     uint8_t a;
     uint8_t b;
     uint8_t source;
+    uint16_t edge_age_us;
 };
 static struct queued queue[QUEUE_MAX];
 static unsigned queue_head;
@@ -117,23 +120,33 @@ static void send_error(uint8_t code, const char *text) {
 }
 
 static void send_event(void) {
-    uint8_t payload[5] = {ev.seq, ev.source, ev.kind, ev.a, ev.b};
-    send_frame(PROTO_MSG_EVENT, payload, sizeof(payload));
+    if (ev.edge_age_us > 0) {
+        uint8_t payload[7] = {
+            ev.seq, ev.source, ev.kind, ev.a, ev.b,
+            (uint8_t)(ev.edge_age_us & 0xFFu),
+            (uint8_t)(ev.edge_age_us >> 8),
+        };
+        send_frame(PROTO_MSG_EVENT, payload, sizeof(payload));
+    } else {
+        uint8_t payload[5] = {ev.seq, ev.source, ev.kind, ev.a, ev.b};
+        send_frame(PROTO_MSG_EVENT, payload, sizeof(payload));
+    }
 }
 
 // Puts an event in flight now. Its seq is taken here, so seqs go out in the order they are sent.
-static void start_event(uint8_t kind, uint8_t a, uint8_t b, uint8_t source) {
+static void start_event(uint8_t kind, uint8_t a, uint8_t b, uint8_t source, uint16_t edge_age_us) {
     ev.seq = next_seq++;
     ev.kind = kind;
     ev.a = a;
     ev.b = b;
     ev.source = source;
+    ev.edge_age_us = edge_age_us;
     ev.tries = 0;
     ev.due_ms = now_ms + RETRY_EVERY_MS;
     ev.pending = true;
     send_event();
-    printf("proto: event %u kind=0x%02x a=%u b=%u source=%u sent\n", (unsigned)ev.seq,
-           (unsigned)kind, (unsigned)a, (unsigned)b, (unsigned)source);
+    printf("proto: event %u kind=0x%02x a=%u b=%u source=%u age=%u us sent\n", (unsigned)ev.seq,
+           (unsigned)kind, (unsigned)a, (unsigned)b, (unsigned)source, (unsigned)edge_age_us);
 }
 
 // The next waiting event, once nothing is in flight.
@@ -144,7 +157,7 @@ static void start_next(void) {
     struct queued q = queue[queue_head];
     queue_head = (queue_head + 1) % QUEUE_MAX;
     queue_len--;
-    start_event(q.kind, q.a, q.b, q.source);
+    start_event(q.kind, q.a, q.b, q.source, q.edge_age_us);
 }
 
 // Everything not yet acknowledged goes with the session: sent after a reconnect, a press would
@@ -265,6 +278,12 @@ static void handle_frame(uint8_t type, const uint8_t *p, uint8_t len) {
             break;
         }
 
+        case PROTO_MSG_CFG:
+            if (len >= 1 && cfg_handler != NULL) {
+                cfg_handler(p[0], len > 1 ? &p[1] : NULL, (size_t)(len - 1));
+            }
+            break;
+
         default:
             printf("proto: ignoring type 0x%02x len=%u\n", (unsigned)type, (unsigned)len);
             break;
@@ -279,6 +298,10 @@ void proto_init(proto_send_fn send, uint16_t board_caps, const char *version) {
     last_rx_ms = 0;
     last_tx_ms = 0;
     session_up = false;
+}
+
+void proto_set_cfg_handler(proto_cfg_fn handler) {
+    cfg_handler = handler;
 }
 
 // The bytes of the frame being assembled. After a bad length or a bad CRC the parser rescans
@@ -382,16 +405,20 @@ bool proto_session_up(void) {
 }
 
 bool proto_send_event(uint8_t kind, uint8_t a, uint8_t b, uint8_t source) {
+    return proto_send_event_timed(kind, a, b, source, 0u);
+}
+
+bool proto_send_event_timed(uint8_t kind, uint8_t a, uint8_t b, uint8_t source, uint16_t edge_age_us) {
     if (!session_up) {
         printf("proto: event refused, no session\n");
         return false;
     }
     if (!ev.pending) {
-        start_event(kind, a, b, source);
+        start_event(kind, a, b, source, edge_age_us);
         return true;
     }
     if (queue_len < QUEUE_MAX) {
-        queue[(queue_head + queue_len) % QUEUE_MAX] = (struct queued){kind, a, b, source};
+        queue[(queue_head + queue_len) % QUEUE_MAX] = (struct queued){kind, a, b, source, edge_age_us};
         queue_len++;
         return true;
     }
@@ -403,6 +430,7 @@ bool proto_send_event(uint8_t kind, uint8_t a, uint8_t b, uint8_t source) {
             if (q->kind == kind && q->a == a) {
                 q->b = b;
                 q->source = source;
+                q->edge_age_us = edge_age_us;
                 return true;
             }
         }

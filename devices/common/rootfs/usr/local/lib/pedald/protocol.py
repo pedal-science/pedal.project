@@ -39,6 +39,9 @@ ERR_VERSION = 1
 # until then both ends ignore an unknown type rather than half-decoding it.
 HELLO, WELCOME, EVENT, ACK, STATE, PING, PONG, ERROR, LOG, CFG = range(0x01, 0x0B)
 
+# CFG subcommands (Core -> Pico).
+CFG_SLATE_PULSE = 0x01
+
 SYNC = b"\xA5\x5A"
 SYNC0 = SYNC[0]
 MAX_PAYLOAD = 64
@@ -310,14 +313,17 @@ class Session:
         if seq is None or seq == self._last_event_seq:
             return []
         self._last_event_seq = seq
-        return [{
+        event = {
             "type": EVENT,
             "seq": seq,
             "source": _byte_at(payload, 1),
             "kind": _byte_at(payload, 2),
             "a": _byte_at(payload, 3),
             "b": _byte_at(payload, 4),
-        }]
+        }
+        if len(payload) >= 7:
+            event["edge_age_us"] = payload[5] | (payload[6] << 8)
+        return [event]
 
     # ------------------------------------------------------------------ session
     def _start_session(self):
@@ -378,6 +384,17 @@ class Session:
 
     def send_ping(self, nonce: int) -> None:
         self._write(frame(PING, bytes((int(nonce) & 0xFF,))))
+
+    def send_cfg(self, subcmd: int, data: bytes = b"") -> None:
+        self._write(frame(CFG, bytes((int(subcmd) & 0xFF,)) + bytes(data)))
+
+    def send_slate_pulse(self, duration_ms: int = 20) -> bool:
+        """Flash the Pico optical Sync LED for `duration_ms` (1..255) when a session is up."""
+        if not self._up:
+            return False
+        dur = max(1, min(255, int(duration_ms)))
+        self.send_cfg(CFG_SLATE_PULSE, bytes((dur,)))
+        return True
 
     def _emit_state(self):
         """Draft 2 STATE: flags, rig_index i8, bank i8, bank_size, then the name as a `str8`."""

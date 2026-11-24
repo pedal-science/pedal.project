@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import pty
+import select
 import socket
 import sys
 import tempfile
@@ -136,7 +137,7 @@ class EventRoute(unittest.TestCase):
         service.log = lambda _m: None
         service.mapping = mapping.Mapping(["a", "b"])
         service.mapping.note_rig("a")
-        service.load_rig = lambda rig, tag=None: loaded.append(rig)
+        service.load_rig = lambda rig, tag=None, **_kw: loaded.append(rig)
         return service
 
     def test_an_event_reaches_the_mapping(self):
@@ -175,7 +176,7 @@ class EventKinds(unittest.TestCase):
         service.mapping = mapping.Mapping(["a", "b"])
         service.mapping.note_rig("a")            # a position, as the engine's rig_name gives
         loaded = []
-        service.load_rig = lambda rig, tag=None: loaded.append(rig)
+        service.load_rig = lambda rig, tag=None, **_kw: loaded.append(rig)
         service.state_key = "something"
         service.on_event({"type": protocol.EVENT, "kind": 0x01, "a": 0, "b": 0,
                           "source": 1, "seq": 3})
@@ -246,6 +247,9 @@ class FakeEngine:
         self.loaded = []                    # every rig made audible, by either call
         self.load_calls = []                # every rig.load
         self.switched = []                  # every rig.switch
+        self.switch_calls = []              # full (rig, kwargs) for every rig.switch
+        self.marks = []                     # every engine.record mark
+        self.mark_error = None              # optional EngineError for record_mark
         self.warmed = []                    # every rig.warm
         self.cooled = []                    # every rig.cool (None for the no-argument form)
 
@@ -283,8 +287,10 @@ class FakeEngine:
         self.rig_name = _name(rig)
         return {"ok": True, "rig": rig}
 
-    def rig_switch(self, rig, fallback=True, tag=None):
+    def rig_switch(self, rig, fallback=True, tag=None, trigger_ns=None, trigger_source=None):
         self.switched.append(rig)
+        self.switch_calls.append({"rig": rig, "fallback": fallback, "tag": tag,
+                                  "trigger_ns": trigger_ns, "trigger_source": trigger_source})
         if not self.warm_enabled:
             raise EngineError("warm_disabled", "warming is off: no warm_cpus are configured")
         name = _name(rig)
@@ -297,6 +303,13 @@ class FakeEngine:
         self.rig_name = name
         self.loaded.append(rig)
         return {"ok": True, "switched": "cold", "rig": rig, "reason": "nothing is warm"}
+
+    def record_mark(self, label, trigger_ns=None):
+        if self.mark_error is not None:
+            raise self.mark_error
+        entry = {"label": label, "trigger_ns": trigger_ns}
+        self.marks.append(entry)
+        return {"ok": True, "label": label, "t_ns": trigger_ns or 0, "period": 42, "queued": True}
 
     def rig_warm(self, rig):
         self.warmed.append(rig)
@@ -317,6 +330,18 @@ class FakeEngine:
         cooled = [] if self.warm_rig is None else [self.warm_rig]
         self.warm_rig = None
         return {"ok": True, "cooled": cooled}
+
+    def close(self):
+        pass
+
+    def hello(self):
+        return {"protocol": 3}
+
+    def call(self, _method, **_kw):
+        raise EngineError("unsupported", "stub")
+
+    def assets(self, refresh=False):
+        raise EngineError("unsupported", "stub")
 
 
 def _name(rig):
@@ -1167,6 +1192,78 @@ class FootswitchOverTheLink(RunningService):
                          {"action": "tuner", "on": False})
         self.assertFalse(self.service.tuner)
         self.assertFalse(self.service.bypass)
+
+    def test_timed_footswitch_event_subtracts_edge_age_and_shoot_slate_pulses_pico(self):
+        stream = self.events()
+        self.next_event(stream, "hello")
+        os.write(self.master, protocol.frame(protocol.HELLO, bytes([2, 0, 0, 0]) + protocol.str8("0.1", 16)))
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not self.service.session.session_up:
+            time.sleep(0.01)
+        self.assertTrue(self.service.session.session_up)
+
+        fake_engine = FakeEngine(warm="Lead")
+        fake_engine.rig_name = "Clean"
+
+        def attach():
+            self.service.engine = fake_engine
+            self.service.warm.engine = fake_engine
+            self.service.cost.engine = fake_engine
+            self.service.mapping.note_rig("Clean")
+
+        self.service.on_loop(attach)
+
+        # Drain initial WELCOME/STATE bytes written to the pty master.
+        while select.select([self.master], [], [], 0.05)[0]:
+            os.read(self.master, 4096)
+
+        # Send 7-byte timed press with edge_age_us = 12000 (0x2EE0 -> 0xE0, 0x2E).
+        before_ns = daemon.monotonic_raw_ns()
+        os.write(self.master, protocol.frame(protocol.EVENT, bytes([1, 1, 0x10, 81, 127, 0xE0, 0x2E])))
+        action = self.next_event(stream, "action")
+        after_ns = daemon.monotonic_raw_ns()
+        self.assertEqual(action["action"]["action"], "load")
+        self.assertEqual(len(fake_engine.switch_calls), 1)
+        call = fake_engine.switch_calls[-1]
+        self.assertEqual(call["trigger_source"], "footswitch")
+        self.assertIsInstance(call["trigger_ns"], int)
+        self.assertGreater(call["trigger_ns"], 0)
+        self.assertLessEqual(before_ns - 15_000_000, call["trigger_ns"])
+        self.assertLessEqual(call["trigger_ns"], after_ns - 10_000_000)
+
+        # POST /shoot/slate flashes Pico CFG slate pulse AND marks namchaind trace.
+        status, body = self.ask("POST", "/shoot/slate", json.dumps({"label": "slate_head", "duration_ms": 20}))
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        self.assertTrue(body["pico_sent"])
+        self.assertEqual(body["mark"]["label"], "slate_head")
+        self.assertEqual(len(fake_engine.marks), 1)
+        self.assertEqual(fake_engine.marks[0]["trigger_ns"], body["t_ns"])
+
+        # Confirm the CFG SLATE_PULSE frame reached the Pico over the UART pty.
+        out = b""
+        end = time.monotonic() + 1.0
+        while time.monotonic() < end:
+            ready, _, _ = select.select([self.master], [], [], 0.05)
+            if not ready:
+                if out:
+                    break
+                continue
+            out += os.read(self.master, 4096)
+        self.assertIn(protocol.frame(protocol.CFG, bytes([protocol.CFG_SLATE_PULSE, 20])), out)
+
+        # Even if namchaind isn't recording, /shoot/slate still succeeds and flashes the LED.
+        fake_engine.mark_error = EngineError("not_recording", "nothing is being recorded")
+        status2, body2 = self.ask("POST", "/shoot/slate", json.dumps({"label": "slate_tail"}))
+        self.assertEqual(status2, 200)
+        self.assertTrue(body2["pico_sent"])
+        self.assertEqual(body2["mark"]["code"], "not_recording")
+
+        # Invalid payloads fail with 400 rather than mutating state.
+        bad_status, _ = self.ask("POST", "/shoot/slate", json.dumps({"label": ""}))
+        self.assertEqual(bad_status, 400)
+        bad_dur, _ = self.ask("POST", "/shoot/slate", json.dumps({"duration_ms": True}))
+        self.assertEqual(bad_dur, 400)
 
 
 class StateFrames(unittest.TestCase):

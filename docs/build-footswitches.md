@@ -110,8 +110,17 @@ Pico socket's pin 14, 15 and 16, and FS pin 1 to pin 13. With the loom plugged i
 
 With the Pico in and powered: pins 14–16 read 3.3 V at rest and 0 V pressed. The firmware
 (`firmware/src/footswitch.c`) turns their pull-ups on, takes a reading that holds for 10 ms, and
-prints `fs: 1 down` and `fs: 1 up` on its USB console; `?` there prints all three. **A short
-press is registered on release**: the release sends `cc` 80, 81 or 82 with 127 and then the same
-with 0, so a hold is not first a tap. **A 1 s hold on the right-hand switch (cc 80) enters the tuner** (the pedal's
-bypass until there is a relay): it sends one `bypass_toggle` while still held, its release sends
-0 only, and a later tap on any footswitch leaves the tuner. HELLO's caps say three footswitches.
+prints `fs: 1 down` and `fs: 1 up` on its USB console; `?` there prints all three. **Rig-switching
+switches (`cc` 81 and 82) fire immediately on press** (sending `127` on press and `0` on release,
+plus the raw-edge microsecond age for trace alignment). **A short press on the right-hand switch
+(`cc` 80) is registered on release** (`127` then `0`), and **a 1 s hold on `cc` 80 enters the
+tuner** (the pedal's bypass until there is a relay): it sends one `bypass_toggle` while still held,
+its release sends `0` only, and a later tap on any footswitch leaves the tuner. HELLO's caps say
+three footswitches.
+
+## Optional optical Sync LED (`GP13`)
+
+For high-frame-rate video synchronization (`comms/video/shoot-plan.md`), wire a 3 mm LED + 330 Ω
+series resistor between Pico **GP13 (physical pin 17)** and **GND (physical pin 18)**. It pulses for
+40 ms within microseconds of any raw footswitch rising edge and for 20 ms (configurable) on
+`PROTO_CFG_SLATE_PULSE` (`POST /shoot/slate`).
