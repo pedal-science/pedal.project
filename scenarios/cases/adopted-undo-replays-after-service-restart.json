@@ -1,0 +1,178 @@
+{
+  "id": "adopted-undo-replays-after-service-restart",
+  "title": "An adopted Undo survives a service restart",
+  "goal": "Recover one history movement after renderer adoption while preserving the already queued audio.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "firstUndo",
+    "adoptFirstUndo",
+    "rejectFirstUndo",
+    "confirmHistory",
+    "saveHistory",
+    "tick",
+    "observe",
+    "observeLocal",
+    "stopConsumer",
+    "startConsumer"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing with one edit in its saved undo history.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "savedUndo": 1,
+        "storage": "idle",
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "observedLocal": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "historyHead": 1,
+        "historyFirst": "idle",
+        "historySecond": "idle",
+        "historyConsumer": true
+      }
+    },
+    {
+      "event": "firstUndo",
+      "actor": "ljoss",
+      "note": "The player requests Undo against the confirmed load and history head.",
+      "state": {
+        "historyFirst": "sent"
+      }
+    },
+    {
+      "event": "adoptFirstUndo",
+      "actor": "namchaind",
+      "note": "The renderer adopts the Undo effect. The old sample is still queued.",
+      "state": {
+        "historyFirst": "adopted",
+        "applied": 3,
+        "queued": [
+          4,
+          3
+        ]
+      }
+    },
+    {
+      "event": "stopConsumer",
+      "actor": "pedald",
+      "note": "The service stops before moving the working history or committing files.",
+      "state": {
+        "historyConsumer": false
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The queued audio from before Undo finishes playing.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          3
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The first output affected by Undo reaches the player.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 3
+      }
+    },
+    {
+      "event": "startConsumer",
+      "actor": "pedald",
+      "note": "The service restarts and reads the retained adoption record.",
+      "state": {
+        "historyConsumer": true
+      }
+    },
+    {
+      "event": "confirmHistory",
+      "actor": "pedald",
+      "note": "The service reads the exact renderer outcome and moves one step from Undo to Redo.",
+      "state": {
+        "historyFirst": "applied",
+        "historyHead": 2,
+        "working": 3
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss reads the adopted result.",
+      "state": {
+        "observed": 3
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "rigpa reads the same adopted result.",
+      "state": {
+        "observedLocal": 3
+      }
+    },
+    {
+      "event": "stopConsumer",
+      "actor": "pedald",
+      "note": "The service stops again before the writer commits. The uncommitted working pair is lost from memory. The renderer still holds its adoption record.",
+      "state": {
+        "historyConsumer": false,
+        "historyHead": 1,
+        "historyFirst": "adopted",
+        "working": 4
+      }
+    },
+    {
+      "event": "startConsumer",
+      "actor": "pedald",
+      "note": "The service restarts from the last committed preset and history pair.",
+      "state": {
+        "historyConsumer": true
+      }
+    },
+    {
+      "event": "confirmHistory",
+      "actor": "pedald",
+      "note": "Replay reconstructs the same single history move. It leaves the renderer and its output buffer alone.",
+      "state": {
+        "historyHead": 2,
+        "historyFirst": "applied",
+        "working": 3
+      }
+    },
+    {
+      "event": "saveHistory",
+      "actor": "pedald",
+      "note": "The edited preset and the moved history step are committed together.",
+      "state": {
+        "saved": 3,
+        "savedUndo": 0
+      }
+    }
+  ]
+}

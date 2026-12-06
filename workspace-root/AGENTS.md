@@ -10,7 +10,7 @@ happens to be here. `pedal.project/scripts/bootstrap` restores it all from GitHu
 `curl -fsSL https://raw.githubusercontent.com/pedal-science/pedal.project/main/scripts/bootstrap | bash`.
 
 **Before doing anything, read `pedal.project/AGENTS.md`.** It is canonical for the whole project —
-goal, hardware constraints, commands, working rules — and
+the goal, the constraints, the working rules and the way into every other page — and
 `pedal.project/docs/working-across-repos.md` says which repository owns what and how a change
 reaches the pedal. Each repository's own `AGENTS.md` is authoritative inside it.
 

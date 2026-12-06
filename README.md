@@ -16,6 +16,7 @@ That makes `~/code.local/pedal/` with every repository in it, ready to work in. 
 on that folder, or tell an agent in an empty one: *"Clone github.com/pedal-science/pedal.project, run
 its scripts/bootstrap, and follow AGENTS.md."*
 
-[AGENTS.md](AGENTS.md) is where to go next, for people as well as agents.
+[AGENTS.md](AGENTS.md) is where to go next, for people as well as agents; it points into
+[docs/](docs/README.md), whose index says what every page answers.
 [docs/operations-plan.md](docs/operations-plan.md) is how the project is run, and
 [docs/workspace.md](docs/workspace.md) explains the layout.

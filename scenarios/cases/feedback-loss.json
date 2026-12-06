@@ -1,0 +1,161 @@
+{
+  "id": "feedback-loss",
+  "title": "Wi-Fi feedback stalls",
+  "goal": "Keep playing locally while a pending remote edit loses its useful window.",
+  "endTick": 6,
+  "leaseEnd": 3,
+  "events": [
+    "send",
+    "admit",
+    "adopt",
+    "expire",
+    "move",
+    "adoptPhysical",
+    "tick",
+    "observe",
+    "lose",
+    "restore",
+    "resync",
+    "observeLocal"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing at gain 4. The renderer has already queued a block.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false, "localDry": false, "observedDry": false, "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "The player asks for gain 6 with a current permit. Gain 4 is still confirmed.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The pedal admits the edit. The renderer still owns the next boundary.",
+      "state": {
+        "request": "admitted"
+      }
+    },
+    {
+      "event": "lose",
+      "actor": "Wi-Fi",
+      "note": "Feedback stalls. ljoss detects the gap and pauses live control. The admitted edit still has its original deadline.",
+      "state": {
+        "link": "paused"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The queued gain-4 block plays.",
+      "state": {
+        "tick": 1,
+        "queued": []
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Time passes without a remote change reaching the renderer.",
+      "state": {
+        "tick": 2
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The original permit reaches its deadline.",
+      "state": {
+        "tick": 3
+      }
+    },
+    {
+      "event": "expire",
+      "actor": "namchaind",
+      "note": "The admitted edit expires before adoption.",
+      "state": {
+        "request": "expired"
+      }
+    },
+    {
+      "event": "move",
+      "actor": "MIDI",
+      "note": "The player can still use the local expression pedal.",
+      "state": {
+        "physical": "pending"
+      }
+    },
+    {
+      "event": "adoptPhysical",
+      "actor": "namchaind",
+      "note": "The renderer takes the physical setting.",
+      "state": {
+        "physical": "applied",
+        "applied": 2,
+        "queued": [
+          2
+        ]
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "rigpa receives the applied gain over the local connection.",
+      "state": {
+        "observedLocal": 2
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The physical setting reaches the jack.",
+      "state": {
+        "tick": 4,
+        "queued": [],
+        "audible": 2
+      }
+    },
+    {
+      "event": "restore",
+      "actor": "Wi-Fi",
+      "note": "The link returns. ljoss waits for the pedal's state.",
+      "state": {}
+    },
+    {
+      "event": "resync",
+      "actor": "ljoss",
+      "note": "A current snapshot confirms gain 2. Live controls resume.",
+      "state": {
+        "observed": 2,
+        "link": "live"
+      }
+    }
+  ]
+}

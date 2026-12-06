@@ -1,0 +1,236 @@
+{
+  "id": "independent-output-bypass",
+  "title": "Preset selection preserves whole-pedal bypass",
+  "goal": "Switch rigs while playing dry, then return to the selected rig's sound.",
+  "endTick": 8,
+  "leaseEnd": 6,
+  "events": [
+    "toggleOutput",
+    "renderOutput",
+    "observe",
+    "observeLocal",
+    "tick",
+    "switchRig",
+    "toggleEffect"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing. A processed block is already in the output queue.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean"
+      }
+    },
+    {
+      "event": "toggleOutput",
+      "actor": "Footswitch",
+      "note": "The right-hand hold selects the dry route. The preset and its blocks keep their state.",
+      "state": {
+        "dry": true
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "namchaind",
+      "note": "The renderer queues the first dry block behind the earlier rig output.",
+      "state": {
+        "queued": [
+          4,
+          9
+        ]
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss shows the selected dry route while the earlier block is still queued.",
+      "state": {
+        "observedDry": true
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel shows dry bypass.",
+      "state": {
+        "localDry": true
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The earlier Clean block plays.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          9
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Dry input reaches playback.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 9
+      }
+    },
+    {
+      "event": "switchRig",
+      "actor": "Footswitch",
+      "note": "The player selects Lead with dry bypass engaged. Lead is ready behind the dry route.",
+      "state": {
+        "load": 2,
+        "rig": "Lead",
+        "working": 8,
+        "saved": 8,
+        "applied": 8
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "The app sees Lead with dry bypass still engaged.",
+      "state": {
+        "observed": 8,
+        "observedRig": "Lead"
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel also sees Lead and dry bypass.",
+      "state": {
+        "observedLocal": 8,
+        "localRig": "Lead"
+      }
+    },
+    {
+      "event": "toggleEffect",
+      "actor": "MIDI",
+      "note": "The mapped switch temporarily bypasses one of Lead’s blocks. The output route stays dry.",
+      "state": {
+        "effectBypass": true
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "namchaind",
+      "note": "The dry route continues to queue input even as Lead’s processing changes.",
+      "state": {
+        "queued": [
+          9
+        ]
+      }
+    },
+    {
+      "event": "toggleOutput",
+      "actor": "Footswitch",
+      "note": "Another hold selects rig output. The queued dry block will still play first.",
+      "state": {
+        "dry": false
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "namchaind",
+      "note": "The next block is processed by Lead with the temporary block bypass.",
+      "state": {
+        "queued": [
+          9,
+          5
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The remaining dry block reaches playback.",
+      "state": {
+        "tick": 3,
+        "queued": [
+          5
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Lead’s processor output reaches the player.",
+      "state": {
+        "tick": 4,
+        "audible": 5,
+        "queued": []
+      }
+    },
+    {
+      "event": "switchRig",
+      "actor": "Footswitch",
+      "note": "Selecting Clean preserves rig output. The temporary block bypass from Lead ends.",
+      "state": {
+        "load": 3,
+        "rig": "Clean",
+        "working": 4,
+        "saved": 4,
+        "applied": 4,
+        "effectBypass": false
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "namchaind",
+      "note": "The renderer queues Clean’s processed sound.",
+      "state": {
+        "queued": [
+          4
+        ]
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel shows Clean with rig output selected.",
+      "state": {
+        "observedLocal": 4,
+        "localRig": "Clean",
+        "localDry": false
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Clean’s processed sound reaches playback.",
+      "state": {
+        "tick": 5,
+        "audible": 4,
+        "queued": []
+      }
+    }
+  ]
+}

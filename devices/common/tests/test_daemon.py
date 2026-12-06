@@ -65,7 +65,7 @@ def fake_service(status=None, engine_down=False, link_open=True, session_up=True
     service.save_due = None
     service.params_pending = {}
     service.cfg = types.SimpleNamespace(uart_device="/dev/ttyAMA0", uart_baud=115200,
-                                        http_port=47820)
+                                        http_port=47820, require_guarded_http=False)
     service.started = time.monotonic() - 12.5
     service.status = status if status is not None else {
         "state": "running", "health": "ok", "device": "hw:CARD=wm8960,DEV=0",
@@ -90,6 +90,7 @@ def fake_service(status=None, engine_down=False, link_open=True, session_up=True
     service.session = types.SimpleNamespace(session_up=session_up, frames_ok=12, frames_bad=1)
     service.pico = pico or {"fw": "0.1", "major": 1, "minor": 0, "caps": 0}
     service.bypass = False
+    service.output_bypass = daemon.OutputBypass()
     service.tuner = False
     service.http = types.SimpleNamespace(stats=lambda: {"connections": 1})
     return service
@@ -389,7 +390,9 @@ def cost_service(rigs, costs=None, error=None, status=None, poll_s=daemon.COST_P
     service.mapping.verdicts = service.cost.verdicts
     service.warm = daemon.WarmSet(service.engine, log=logs.append)
     service.resume = types.SimpleNamespace(tick=lambda *_a: None)
+    service.preset_writer = types.SimpleNamespace(pending=lambda _name: (None, None))
     service.bypass = False
+    service.output_bypass = daemon.OutputBypass()
     service.tuner = False
     return service
 
@@ -1039,7 +1042,7 @@ class FullService(RunningService):
         self.assertEqual(event["cause"]["client"], "rigpa")
         running = self.next_event(stream, "running")
         self.assertTrue(running["tuner"])
-        self.assertTrue(running["bypass"])
+        self.assertFalse(running["bypass"])
         self.assertEqual(self.ask("PUT", "/tuner", json.dumps({"on": "yes"}))[0], 400)
         self.assertEqual(self.ask("PUT", "/tuner", json.dumps({"on": False}))[1], {"on": False})
         self.assertFalse(self.next_event(stream, "tuner")["on"])
@@ -1122,15 +1125,52 @@ class FullService(RunningService):
         self.assertIs(results["thread"], self.thread)
         self.assertIn("raised", results)
 
-    def test_a_call_the_loop_doesnt_reach_gives_up(self):
+    def test_a_call_the_loop_doesnt_reach_expires_without_running(self):
+        entered = threading.Event()
         release = threading.Event()
-        blocker = threading.Thread(target=lambda: self.service.on_loop(release.wait))
+        expired_call = threading.Event()
+
+        def block():
+            entered.set()
+            release.wait(5)
+
+        blocker = threading.Thread(target=lambda: self.service.on_loop(block))
         blocker.start()
         self.addCleanup(blocker.join, 5)
         self.addCleanup(release.set)
-        time.sleep(0.05)
-        with self.assertRaises(daemon.LoopUnavailable):
-            self.service.on_loop(lambda: None, wait=0.05)
+        self.assertTrue(entered.wait(5))
+        with self.assertRaises(daemon.LoopUnavailable) as failure:
+            self.service.on_loop(expired_call.set, wait=0.05)
+        self.assertEqual(failure.exception.response()[1]["outcome"], "not_started")
+        release.set()
+        self.assertTrue(self.service.on_loop(lambda: True))
+        self.assertFalse(expired_call.is_set())
+
+    def test_a_started_call_can_outlast_the_reply_deadline(self):
+        entered = threading.Event()
+        release = threading.Event()
+        outcomes = []
+
+        def block():
+            entered.set()
+            release.wait(5)
+
+        def ask():
+            try:
+                self.service.on_loop(block, wait=0.5)
+            except daemon.LoopUnavailable as exc:
+                outcomes.append(exc.response())
+
+        asker = threading.Thread(target=ask)
+        asker.start()
+        self.addCleanup(asker.join, 5)
+        self.addCleanup(release.set)
+        self.assertTrue(entered.wait(5))
+        asker.join(5)
+        self.assertEqual(len(outcomes), 1)
+        status, body = outcomes[0]
+        self.assertEqual((status, body["outcome"]), (504, "unknown"))
+        release.set()
 
     def test_stopping_answers_whoever_is_waiting(self):
         self.service.stop()
@@ -1173,7 +1213,7 @@ class FootswitchOverTheLink(RunningService):
         os.write(self.master, protocol.frame(protocol.EVENT, bytes([3, 1, 0x08, 0, 0])))
         self.assertEqual(self.next_event(stream, "action")["cause"]["kind"], "bypass_toggle")
 
-    def test_a_hold_enters_the_tuner_and_a_press_leaves_it(self):
+    def test_a_hold_requests_bypass_without_entering_the_tuner(self):
         stream = self.events()
         self.next_event(stream, "hello")
         os.write(self.master, protocol.frame(protocol.HELLO, bytes([2, 0, 0, 0]) + protocol.str8("0.1", 16)))
@@ -1183,13 +1223,13 @@ class FootswitchOverTheLink(RunningService):
         self.assertTrue(self.service.session.session_up)
         # seq 1, source 1 (footswitch), kind 0x08 (bypass_toggle): the 1 s hold on switch 3.
         os.write(self.master, protocol.frame(protocol.EVENT, bytes([1, 1, 0x08, 0, 0])))
-        self.assertTrue(self.next_event(stream, "tuner")["on"])
-        self.assertTrue(self.service.tuner)
-        # A press on switch 2 (cc 81, 127) leaves the tuner and does nothing else.
+        action = self.next_event(stream, "action")
+        self.assertEqual(action["action"], {"action": "bypass", "toggle": True})
+        self.assertFalse(action["result"]["ok"])  # no engine in this fixture
+        self.assertFalse(self.service.tuner)
+        # A press on switch 2 (cc 81, 127) still selects a rig.
         os.write(self.master, protocol.frame(protocol.EVENT, bytes([2, 1, 0x10, 81, 127])))
-        self.assertFalse(self.next_event(stream, "tuner")["on"])
-        self.assertEqual(self.next_event(stream, "action")["action"],
-                         {"action": "tuner", "on": False})
+        self.assertEqual(self.next_event(stream, "action")["action"]["action"], "load")
         self.assertFalse(self.service.tuner)
         self.assertFalse(self.service.bypass)
 

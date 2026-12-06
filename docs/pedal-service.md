@@ -4,9 +4,9 @@
 sits, how the library is stored and uploaded, how the footswitch and MIDI vocabulary is mapped,
 and how it fails. It also answers the two questions [`uart-protocol.md`](uart-protocol.md)
 deferred here: the MIDI channel, settled, and the relay's rule, proposed and yours to decide.
-The service's v0 was [`pedal-resume`](../devices/common/rootfs/usr/local/sbin/pedal-resume), which
-**retired on 2026-10-04**; **v1 is `pedald`**, landed the same day (783a8de, dcaf0e2), deployed on
-vip, and running against a live Pico — see "What is staged" at the end. Since 2026-10-07 the
+The service's v0 was `pedal-resume`, which **retired on 2026-10-04**; **v1 is `pedald`**, landed
+the same day (783a8de, dcaf0e2), deployed on vip, and running against a live Pico — see "What is
+staged" at the end. Since 2026-10-07 the
 service also costs the bank through the engine's `rig.cost`, keeps the verdicts, and skips a rig
 the engine would refuse when stepping ("The bank's verdicts (P5)", below). Since 2026-10-09 it
 also holds the rig one footswitch press away warm in the engine and switches with `rig.switch`,
@@ -17,6 +17,16 @@ ljoss and rigpa are its views.
 
 **Reviewed by Claude, 2026-09-28.** The comments are at the end (R1–R15). The text already
 carries the changes they propose, and where a choice is yours, it says so.
+
+**In short.** `pedald` is one process on the Core host, beside `namchaind` and never in its signal
+path. It owns the library and banks, resume, autosave, undo, uploads, the catalogue's templates, the
+pedal's id and name, and the footswitch/MIDI mapping; it serves an HTTP API and streams events
+(`GET /events`); audio keeps working when it is down. **Read by task:** "What it is, and what it is
+not" and "Beside the engine" for the shape; "Storage" and "Files (D17, O3)"; "The upload API";
+"Resume"; "The event vocabulary, and the mapping tables"; "Failure modes"; "What is staged" and
+"Implementing what is left, in order" for where the work is. Status: v4, D17.
+
+---
 
 ## What it is, and what it is not
 
@@ -97,7 +107,7 @@ is the same pedal and a fresh card is a new one. A file that can't be read is mo
 
 | Route | Answer |
 |---|---|
-| `GET /pedal` | `{id, name, api: 2, service, engine: {port, protocol}, http: {port}}`. `protocol` is null until the engine has answered |
+| `GET /pedal` | `{id, name, api: 2, service, require_guarded_http, engine: {port, protocol}, http: {port}}`. `protocol` is null until the engine has answered |
 | `PUT /pedal {"name": …}` | Renames the pedal: 1 to 64 characters, no control characters. Answers as `GET /pedal` and sends a `pedal` event |
 | `GET /events` | The event stream, below |
 
@@ -131,13 +141,15 @@ data: {"cause": {"source": "footswitch", "kind": "cc", "a": 81, "b": 127, "label
 | `hello` | `{pedal, running, engine, bank, tuner}`: everything below as it stands now | On connecting, and after every `resync` |
 | `resync` | `{}` | See above |
 | `action` | `{cause: {source, kind, a, b, label, client?}, action, result}` | A trigger with something mapped to it did something, or could not. `source` is `footswitch`, `midi`, `panel`, `service`, `http` or `unknown`. `action` is the mapping's answer, null if no rig could play. `result` is `{ok, rig?, how?, reason?, code?, message?}`. A CC's release and a CC or PC with nothing mapped send nothing |
-| `running` | `{rig, bank, position, bank_size, next, bypass, tuner, performance}` | The playing rig or the position changed. `tuner` is whether the tuner is up (the pedal's bypass until there is a relay); `performance` is the keys that differ from the stored rig: always empty until O4 |
-| `tuner` | `{on, cause?}` | The tuner was entered or left: a footswitch hold, a tap that leaves it, or `PUT /tuner`. The view that mounts the `nc.tuner` node follows this |
+| `running` | `{rig, bank, position, bank_size, next, bypass, output_bypass, tuner, performance, recovery, load_id}` | The selection, rendered output route or another reported field changed. `tuner` is the tuner view. `performance` identifies temporary settings. |
+| `tuner` | `{on, cause?}` with tuner state fields when available | The service mirrors the engine's confirmed tuner state in guarded mode. A local footswitch can dismiss it. `GET /tuner` reports that state and legacy `PUT /tuner` receives `unsupported`. |
 | `engine` | `{reachable, state, health, mute, protocol}` | One of those changed. Counters are not events; they are on `/status` |
 | `bank` | `{banks, bank}` | The banks' layout changed |
 | `library` | `{library: "rigs", change: "put"\|"rename"\|"delete", name, to?}` | A file changed. Models and IRs join in O3 |
 | `pedal` | `{id, name, api}` | The pedal was renamed |
-| `saved`, `history` | Defined in O4 | From O4 |
+| `saved` | `{rig, load_id, seq}` | The worker committed the preset and its history for this revision |
+| `save_failed` | `{rig, load_id, seq, error}` | The captured revision still needs a successful write |
+| `history` | `{rig, undo, redo}` | The working undo and redo counts changed |
 
 **The HTTP server's limits** (`Server`, and `pedald.json` where a key is named). 16 connections in all
 (`max_connections`) and 6 event streams (`max_event_streams`). Past the first, a connection is closed as
@@ -155,8 +167,11 @@ that is only stored and loaded later by name. `PUT /library/rigs/<name>` answers
 **The main loop.** One `select` over the UART and a wake pipe, and from O4 the engine's event socket. It
 wakes for the link and the status poll, or when an HTTP thread hands it work. With no UART it sleeps until
 the next thing is due. Anything that calls the engine runs on the loop: an HTTP route hands it over with
-`on_loop` and waits up to 10 s, then answers 503. This is the decision "Threads" below asked for, and it
-also corrects `POST /event`, which used to call the engine from the HTTP thread.
+`on_loop`. The work queue is capped at the configured HTTP connection limit. A request waiting
+more than 10 s expires before it starts. Live mutation routes report 503 with
+`outcome: "not_started"` when refused, and 504 with `outcome: "unknown"` if a started call outlasts
+the wait. The latter can still change the pedal. The end-to-end live deadlines and outcome queries
+belong to the [D17 revision](pedal-owns-state.md#freshness-timeout-and-reconnection).
 
 ## The process
 
@@ -175,6 +190,15 @@ also corrects `POST /event`, which used to call the engine from the HTTP thread.
   log level. The engine's port and token file and the three roots are read from
   `namchaind.json`, as `pedal-resume` reads them, so each has one home (R12). `devices/<host>/`
   installs it like the rest of the appliance configuration.
+- `require_guarded_http` defaults to false during the rollout. When true, `POST /event` and
+  selection, bank and history writes using the legacy request shapes return HTTP 409 with
+  `code: "unsupported"`. Use a current selection permit and load for `PUT /running`, a current
+  bank revision for `PUT /bank`, and the guarded request for Undo and Redo. Rename, delete and
+  copying a stored preset require the observed preset revision. A copy of the playing preset
+  requires the observed load and sequence. For `PUT /library/rigs/<name>`, use `If-Match` to
+  replace an observed revision or `If-None-Match: *` to create a preset only if the name is free.
+  A compound library operation can commit its file change and separately report `unsupported`
+  for an unguarded selection. Physical input continues through UART.
 - The resume job folds in. `pedald seed` stays namchaind's `ExecStartPre` (a one-shot that must
   run before the engine starts); `pedald run` is the service. `pedal-resume.service` retires
   when `pedald.service` lands, so there is one writer of `last.json`, not two.
@@ -213,30 +237,32 @@ also corrects `POST /event`, which used to call the engine from the HTTP thread.
   `state/` is covered as soon as it exists and **`library/rigs/` is covered too** (2026-10-05):
   `last.json`, `last.prev.json` and every stored rig have no other copy, and it is small (12 KB for
   the two resume files, against 15 MB of models and 142 MB of IRs, R13). `var/lib/pedal/cache` is left
-  out too, since it can be worked out again. `var/lib/pedal/soak` is excluded with
-  them: soak results are evidence and belong in a repo's `bench-results/` (rule 8), not in a
-  backup that is committed to git. Before the change the tar was 4.9 MB, of which the soak runs
-  were 4.8 MB; it is 250 KB now.
+  out too, since it can be worked out again. Soak results belong in `bench-results/` (rule 8).
+  Excluding `var/lib/pedal/soak` reduced the maintenance archive from 4.9 MB to 250 KB.
 
 ## Resume
 
-The behaviour of v0, with one owner and one difference — the service also knows the bank:
+- **Boot.** After replaying unfinished preset commits, `pedald seed` reads the playback
+  checkpoint and regenerates `rigs/last.json` for namchaind. An invalid checkpoint falls back to
+  the selected stored rig when available, then another valid library preset or the factory
+  default. The older `last.json` and matching hash-only `state/resume.json` are read on migration.
+- **Checkpoint.** `state/resume.json` format 2 holds the selected rig, applied document, the
+  engine load and sequence, and the classified temporary values in one checksummed atomic
+  record. A worker reads `rig.get` with `checkpoint: true` on its own connection and writes
+  away from the control loop. The scheduler aims to capture after 2 s of quiet or 5 s of
+  sustained change, with 1 Hz polling. A busy renderer or unavailable storage is retried.
+  `last.json` and `last.prev.json` are engine-readable projections. A power loss during a
+  projection leaves enough information to regenerate it at boot.
+- **Recovery.** Temporary values come from provenance at the same applied load and sequence.
+  If the engine moves between the follower observation and the capture, the worker may keep
+  the newer sound at the maximum interval, with provenance marked incomplete. On restart,
+  differences without a verified cause stay in playback and do not enter the preset or undo.
+  Unverified structural differences pause preset autosave for that load. A new selection uses
+  the stored preset (or an in-memory working revision with a pending commit in the same run).
+  The `running` event names the recovery status and its load for the views.
+- **Tuner nodes.** Client nodes marked `meta.ephemeral` are removed with their connections
+  healed before checkpointing. The pedal resumes with the rest of the signal chain.
 
-- **Boot.** `pedald seed` (namchaind's `ExecStartPre`, prefixed `-` so it can never fail the
-  start) copies `default-rig.json` to `rigs/last.json` if there is none. namchaind compiles and
-  prewarms that before the clock starts, so the first block never pays a node's cold cost.
-- **Saving.** The service polls `engine.status` at 1 Hz anyway. When `generation` or
-  `params_applied` moves, it reads `rig.get` and, after 2 s of quiet, writes the running
-  document to `last.json` and the previous one to `last.prev.json`. Both counters, because a
-  smoothed knob moves `params_applied` and leaves the generation alone; watching the generation
-  alone would never save a knob (R2). Documents are compared before a write, as v0 compares
-  them. The settle window is what makes a knob drag one write to the SD card rather than
-  hundreds.
-- **A client's view node is never saved.** `rig.get` returns the document the engine is *running*,
-  which while a tuner is on screen includes the `nc.tuner` nodes a client mounted around it
-  (namchain docs/tuner.md). Those are marked `meta.ephemeral` and are stripped before the write,
-  with the wiring healed the way the client mounted it — otherwise a power cycle would bring the
-  pedal back **muted**, playing a node no editor draws.
 - **Position.** The running document is the truth, and `state/bank.json` holds the last position
   as a hint. At boot, and after any change the service didn't make, it finds the rig's place by
   the document's own name (`engine.status`'s `rig_name`) in the current bank, starting from the
@@ -259,14 +285,21 @@ app" and ljoss's "send to pedal" were waiting for.
 | `GET` | `/catalogue` | — | the block templates this engine can play ("The catalogue") |
 | `GET` | `/library/models`, `/library/irs` | — | `{kind, scan, readable, error, hashing, files}`: the engine's `engine.assets` scan, plus each file's `sha256` and `metadata`, without `path` ("Files") |
 | `GET`, `HEAD` | `/library/models/<file>`, `/library/irs/<file>` | — | the file, with its sha256 as the `ETag`; a matching `If-None-Match` is 304 |
-| `GET` | `/library/rigs` | — | `{"rigs": [{name, modified, size}], "running": name or null}`: the library's rigs by name, and the one the engine runs (by its file, or by the document's name after a boot resumed `last.json`) |
-| `GET` | `/library/rigs/<name>` | — | the document |
+| `GET` | `/library/rigs` | — | `{"rigs": [{name, modified, size, revision}], "running": name or null}`: the library's rigs by name, and the one the engine runs (by its file, or by the document's name after a boot resumed `last.json`) |
+| `GET`, `HEAD` | `/library/rigs/<name>` | — | the document, with its quoted revision as `ETag` |
 | `PUT` | `/library/models/<file>` | the `.nam` bytes, with `If-None-Match: *` | 201 and `{id, relative, size, sha256, metadata, scan}`; a declared rate other than 48000 is 422 |
 | `PUT` | `/library/irs/<file>` | the `.wav` or `.nam` bytes, with `If-None-Match: *` | the same; any rate is stored — `nc.cab.ir` resamples 44.1/96 kHz, and the engine refuses at compile time what it cannot use |
-| `PUT` | `/library/rigs/<name>` | the document | 201, stored, **not applied**; absolute model/IR paths refused, and a name another rig already has |
-| `DELETE` | `/library/rigs/<name>` | — | 200; the rig leaves `bank.json` too |
-| `POST` | `/library/rigs/<name>/rename` | `{"to": name}` | 200; the file and the document's `name` change together, and `bank.json` follows |
+| `PUT` | `/library/rigs/<name>` | the document, with `If-Match` for conditional replacement or `If-None-Match: *` for create-only | 201 for storage, 412 for a failed precondition. Absolute model/IR paths and conflicting names are refused. |
+| `DELETE` | `/library/rigs/<name>` | `{if_revision?, selection?}` | 200 with the library and bank results, 412 for a stale revision |
+| `POST` | `/library/rigs/<name>/rename` | `{"to": name, "if_revision"?: revision}` | 200 with the library and bank results, 412 for a stale revision |
 | `POST` | `/library/refresh` | — | `{scan, files_parsed, models, irs}` (the service does it after every upload anyway) |
+
+A preset revision is the opaque identity of the file generation seen in the library listing or
+document response. Replacement and autosave both advance it, even when the new file has the same
+public document. `pedald` checks the revision again under the file writer lock. If it changed,
+the client gets 412 and refreshes the library for a new decision. Clients carry the revision
+originally shown when the player opened a rename or confirmation dialog. Unconditional requests
+remain available during rollout.
 
 - **A path names a file, and the id follows from it** (`assets.md`: the path under the root, less
   the extension). `PUT /library/irs/v30/57-cap.wav` stores the IR whose id is `v30/57-cap`.
@@ -376,10 +409,15 @@ Ids stay as both apps write them today: an element's is the block's id, and a no
 
 The pedal, not an app, owns the stored rig. pedald follows the engine on a second connection (named
 `pedald`, subscribed to `rig` and `params`), so it sees every change and who made it.
+On an engine with `live_params`, the follower asks for each parameter revision as a complete frame.
+This preserves a preset edit followed shortly by a performance adjustment to the same parameter
+while the follower is connected. Guarded updates carry the engine's classification.
+The D17 revision tracks durable outcome recovery after a stream gap.
+[Implementation milestones](pedal-owns-state.md#implementation-milestones)
 
 **Three things are held** (`running.py`): the document as played, the document as stored, and the
 **overlay**, which is the values that differ only because of a performance. A key is
-`(chain, node, parameter)`, and `bypass` is a parameter. Nothing else is kept about a knob: what is saved
+`(chain, node, parameter)`, and a node's `bypass` parameter enables or disables that block. What is saved
 is always the stored document.
 
 | The change | Treated as |
@@ -395,33 +433,79 @@ is always the stored document.
 
 Parsing happens on the follower's thread, so a large document doesn't hold up a press.
 
-**Autosave.** 1 s after the last edit, pedald writes the stored document to the rig's library file if it
-differs, and sends `saved`. `pedald.json`'s `autosave` is true from O5 (2026-11-09), when rigpa stopped saving for itself. With it
-false, everything else here still runs, and nothing is written.
+**Autosave.** After 1 s of quiet, or when switching away, pedald hands a working preset and its
+undo and redo stacks to a storage worker. The worker writes a durable recovery record under
+`state/preset-commits/`, publishes the preset and history files, and removes the record after
+both writes complete. Startup replays an interrupted record. If a write fails while playing,
+`save_failed` identifies the affected revision and the worker retries with bounded backoff.
+`saved` identifies the captured rig, load and sequence that reached storage. On a compatible
+engine, selecting a rig with a pending write activates its in-memory working preset and uses
+its matching history. `pedald.json` controls whether autosave runs.
 
-**Resume.** `last.json` stays the document as played, performance included. `state/resume.json` holds its hash
-and the overlay's keys, written whenever `last.json` is considered. At start:
+The [playback checkpoint](#resume) is independent of the preset and history commit.
+After restart the latest complete preset and undo pair remain the editing baseline.
 
-- **The hash matches `last.json`:** the overlay comes back, so performance values keep playing and are still not
-  saved. Anything else that differs in the engine's document was edited while pedald was down, and is one undo step.
-- **It doesn't (a crash between the two writes):** every value that differs from the stored file is treated as
-  performance, so nothing is baked in. A structural difference stops saves until another rig loads.
+**Preset identity for edit recovery.** Each library upload or replacement receives a new opaque
+identity. Existing files acquire one when first identified. Renaming or committing a working
+preset preserves it. The identity is stored in the file's metadata so the preset and identity
+survive the same write interruption. App-facing library reads omit this reserved metadata.
+Replacement starts with the new preset's own history. A rename publishes the existing history
+with the preset before removing the old name. An identity duplicated across files is unresolved.
+
+With `retain_edit_outcomes` enabled on the engine, the service binds a verified preset identity
+and graph to the current load. A checkpoint can carry that identity through engine restart.
+The exact feed provides applied preset edits, complete numeric batches and structural changes,
+including edits that landed while the service was away. The service processes a bounded page
+at a time. It verifies the preset identity and graph and follows retained graph revisions in
+order. In a structural edit, controls left at their playing values keep their existing preset
+values. A graph change and any parameter changes it made reach the working preset and undo
+together. Subscribed document events carry the feed position and update the playing view.
+The history records the exact covered
+positions for that engine run. A later service restart can recognise committed edits even when
+their acknowledgement never reached the engine. If the original identity or graph cannot be
+established, the service records and reports the unresolved outcome before acknowledging it.
+An engine restart can lose outcomes that only existed in its memory. An unverified playback
+checkpoint keeps the recovered sound separate from the saved preset and undo.
+
+With `edit_recall`, a managed preset selection checks the target's own outstanding edits at the
+engine. This applies to footswitch, MIDI and app selections. A file recall waits for durable
+coverage to be acknowledged. A verified working preset can be recalled while its save is still
+pending, with the matching history and a fresh load. A candidate must include the latest edit
+for that target. If it is still catching up, the engine replies `edit_recovery_pending` and
+keeps the current rig and bank position. The player can select another preset or make a fresh
+request once the edit has been replayed. Guarded warm reuse also checks the candidate against
+the file, so a previously played performance adjustment cannot return with the preset.
+[Engine recall contract](../../namchain/docs/daemon.md#retained-applied-edit-feed) ·
+[Rapid-recall scenario](../scenarios/cases/rapid-recall-awaits-applied-edit.json)
 
 **Undo** (`history.py`). One history per rig, `state/history/<rig>.json`, of node-level deltas, each holding both
 directions. It is written with each autosave, moves with a rename and goes with a delete. One step is one gesture
-(a tag `gesture:<id>` on the requests), or a run of edits to the same control with gaps under 1.5 s. A rig keeps 100
-steps and 64 KiB; all rigs together keep 2 MiB, losing the oldest file first. `POST /undo` and `POST /redo` publish with
-`rig.apply`, `if_seq` and a tag, with the current overlay back on top. A stale `if_seq` is 409, and the client reads again.
+(a tag `gesture:<id>` on the requests), or a run of edits to the same control with gaps under 1.5 s. The specified
+limit is [10,000 steps per rig](pedal-owns-state.md#preset-saves-undo-and-restart). With
+`live_history`, clients submit the observed load, document sequence and history head together
+with the latest selection permit and a fresh intent ID. The head is opaque and scoped to the
+service instance and preset version. If another client moves the head or the request misses the
+deadline, the service returns 409 and the client reads again. A timeout without a known renderer
+outcome returns 504 `outcome_unknown`. Read confirmed feedback before offering a new Undo or Redo.
+
+The service previews the stored preset change, reapplies valid performance settings, and sends a
+guarded `rig.apply`. It moves the history cursor when it folds the renderer's retained adoption
+into the working preset. The response reports `status: "applied"` and `persistence: "pending"`.
+`saved` confirms the later commit of the preset and history together. Replay restores an adopted
+step across a service restart, even if the original HTTP response was lost. The optional
+load-and-sequence request body remains available for engines without `live_history` during rollout.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `GET` | `/running` | — | `{rig, in_library, modified, performance, seq, undo, redo}` |
+| `GET` | `/running` | — | `{rig, in_library, modified, performance, seq, load_id, undo, redo, history_head, history_pending, save_pending, save_failed, recovery}` |
 | `PUT` | `/running` | `{"rig": name}` | the footswitch's path, with the cause `app`: 200 and the result; 404 for no such rig, 409 if the engine's verdict is `over` |
-| `GET` | `/tuner` | — | `{on: bool}`: whether the tuner (the pedal's bypass until there is a relay) is up |
+| `GET` | `/bypass` | — | Renderer route and, when an action can be offered, a short-lived `permit` |
+| `PUT` | `/bypass` | `{on: bool, permit}` | 202 for a queued route change, 409 for stale or expired intent. Read the resulting route from the running stream or `GET /bypass`. |
+| `GET` | `/tuner` | — | `{on: bool}`: whether the tuner is up |
 | `PUT` | `/tuner` | `{"on": bool}` | 200 `{on}`; 400 unless `on` is a boolean. Publishes `tuner` to every view |
-| `POST` | `/undo`, `/redo` | — | `{rig, undo, redo, seq}`; 409 with nothing to undo, or if the document moved first |
-| `GET` | `/history` | — | `{rig, undo: [steps], redo: [steps]}`, most recent first, each `{at, client, keys}` |
-| `POST` | `/library/rigs` | `{name, from: null\|rig\|":running", document?, load?}` | 201: a new, duplicated or migrated rig. `":running"` is the stored document, without performance. It goes right after the running rig if that bank has room (8 rigs), otherwise at the end of the last bank, starting a new bank if needed |
+| `POST` | `/undo`, `/redo` | `{if_load, if_seq, if_history, permit, intent}` | Applied result with load, sequence and counts. Read the new head from `history` feedback. 409 for a refused command, 504 for an unknown outcome |
+| `GET` | `/history` | — | `{rig, load_id, seq, history_head, history_pending, undo: [steps], redo: [steps]}`, most recent first, each `{at, client, keys}` |
+| `POST` | `/library/rigs` | `{name, from: null\|rig\|":running", document?, load?, from_revision?, if_source_load?, if_source_seq?}` | 201 for a new, duplicated or migrated rig. A named source can require its durable revision. `":running"` copies the current working preset without performance and can require the observed load and sequence. 412 if a supplied precondition changed. |
 | `GET` | `/bank` | — | `{banks, bank, rig}` |
 | `PUT` | `/bank` | `{"banks": [[name, …], …]}` | 200; 400 unless every name exists, no bank is empty and none holds more than 8 |
 
@@ -429,12 +513,12 @@ A **rename** also renames the running document, its history and its bank entries
 pedal to its bank neighbour, as a press would, and removes its history.
 
 **Events.** `running` gains `modified` and a real `performance`, a list of `{chain, node, element, param}`.
-`saved` is `{rig, seq}`, and `history` is `{rig, undo, redo}`.
+`saved` identifies the observed revision and load with `{rig, seq, load_id}`. History uses
+`{rig, undo, redo, load_id, seq, history_head, history_pending}`.
 
 **Two new map actions** (`state/midi-map.json`). `{"block": "<element>"}` on a CC toggles that block's bypass, on the press.
-`{"param": {"element", "slot", "param"}}` on a CC drives one rampable parameter across its schema range, at most every
-10 ms, the newest winning, and a parameter that can't ramp is refused. Both are tagged `perf:`, so they show in every UI
-and are not saved.
+`{"param": {"element", "slot", "param"}}` on a CC drives one rampable parameter across its schema range. Both are
+performance changes, so they show in every UI and leave the saved preset intact.
 
 ## The event vocabulary, and the mapping tables
 
@@ -453,7 +537,7 @@ which is unbounded and is a catch-up (P8) rather than a switch.
 | `rig_select` | index within the current bank, refused if that rig is unusable |
 | `bank_up`, `bank_down` | the next/previous bank, landing on its first rig |
 | `bank_select` | that bank, its first rig |
-| `bypass_set`, `bypass_toggle` | enter or toggle the tuner (the pedal's bypass until there is a relay); no engine call. A footswitch hold sends `bypass_toggle`; while the tuner is up a switch press leaves it and is consumed |
+| `bypass_set`, `bypass_toggle` | set or toggle the output route. The right-hand footswitch hold sends `bypass_toggle`. |
 | `cc` | the map: an action, or a parameter on the running rig (below) |
 | `pc` | the map: an action, usually a rig **by name**; the jump may move the bank window, and the ready set follows the position it lands on (a jump outside the neighbours is a catch-up) |
 | `expression` | reserved — mapped like `cc` if the expression jack survives the debt register |
@@ -467,6 +551,58 @@ not a place to be. A rig with no verdict yet is usable here (see "The bank's ver
 mapping skips only what the engine has refused, and `rig.switch` is refused by the engine itself
 if it comes to that. The same walk decides the ready set, so a rig held warm is a rig a press
 can reach.
+
+**Timed preset selection (D17).** With a `live_selection` engine, pedald resolves a physical
+trigger against the confirmed bank and submits the target with the outgoing load and the
+original trigger deadline. A renderer receipt and a terminal outcome are separate. The
+service keeps the previous bank position while the switch is pending and confirms the new
+position from adoption. A second selection during this window receives `selection_pending`.
+The service continues to process mapped parameter movement and output bypass. The initial
+250 ms trigger window is for development. The production window depends on measurements at
+the pedal output.
+
+ljoss and rigpa pick named presets through `PUT /running`. A `selection` event on the
+service stream gives both apps a short-lived permit, the observed `load_id`, the
+`bank_revision` and the lifetime in milliseconds. The apps attach the permit they held
+at the click, `if_load`, and a unique `intent` to the preset name. Pedald checks the
+permit, current load, bank and library context. A request with an expired permit
+needs a new click. The loop keeps serving events while the HTTP request waits for a
+terminal renderer result. An applied reply identifies the new load and document
+revision. The apps follow the engine and service to update the confirmed preset.
+
+`GET /bank` and the bank event carry the order's opaque `revision`. A caller can send
+`if_bank_revision` with `PUT /bank` to guard the update. Before writing a changed order,
+pedald asks the engine to withdraw an unresolved physical selection. If withdrawal wins,
+the playing rig keeps its place in the new order wherever it appears there. If the renderer
+has already adopted the selection, pedald first reconciles that selection and then places
+the rig in the new order. An unresolved claim returns `selection_pending` and leaves the
+order in place. `GET /running` and the running event expose `selection_pending` while the
+service waits for confirmation.
+
+If writing the bank file fails before it is replaced, the order stays the same and the
+request returns `bank_storage_failed`. If the file was replaced and the directory sync
+failed, the service reports the visible order with `bank_storage_unknown`. Repeating that
+order attempts the durable write again.
+
+**Library operations with a live effect.** The control loop reserves the affected preset names
+before the HTTP worker writes a file. It asks the renderer to withdraw any pending selection
+of those names. Physical input can still select unrelated presets during the file write.
+After the file work, the control loop reconciles the bank and the renderer before changing
+the order.
+
+A create with `load: true` or a delete of the active preset can carry a `selection` object
+containing `permit`, `if_load`, and `intent`. The service checks that context when it starts
+the operation and again before initiating the switch, allowing for the operation's own library
+and bank changes. The live deadline comes from the original permit. If the file or bank
+commit outlasts it, the stored operation succeeds and the playing preset remains active.
+Deleting the active preset can therefore leave its sound playing with the preset absent
+from the library until the next confirmed selection.
+
+The reply reports `library.status`, `bank.status`, and the requested `selection.status`
+separately. A committed file can accompany a failed bank write or a refused switch.
+`bank.status: derived` means the default order followed the library change. A timed
+selection reply reports `applied` only after adoption and includes the new load. Both
+apps keep their playing indicators on the state they receive from the pedal.
 
 - **The map goes from a trigger to an action** (R8). A trigger is `pc` *n* (with its bank) or
   `cc` *n*; an action is a rig by name, a bank, any kind in the table above (`rig_up`,
@@ -489,11 +625,13 @@ can reach.
   window moves to that bank and that position. A rig in no bank is legal — it joins the ready
   set, and the panel shows the name with `rig_index` -1.
 - **A continuous controller drives only a rampable parameter** (R7): a MIDI knob or an expression
-  pedal, streamed the way ljoss streams a knob (`rig-edits.md`, step 1): a `rig.patch`
-  `set_param` at most every 10 ms, one in flight, the last value always sent. MIDI has no
-  "release" to commit on, and a structural edit per CC step is how a heavy rig overruns
-  (soak 1, plan 1.8). A parameter that isn't rampable takes a switch-type trigger — a `cc` read
+  pedal sends a `rig.patch` `set_param` for the latest observed sample of that control and load.
+  Forward UART samples as soon as the loop drains them. On an engine advertising `live_params`,
+  use the guarded physical handoff, and leave a lost receipt unresolved. The HTTP event route
+  shares the map and sends its samples at most every 10 ms through the legacy parameter path.
+  MIDI has no release to commit on. A parameter that isn't rampable takes a switch-type trigger, a `cc` read
   as on or off at 64, or a `pc` — and one structural patch per change.
+  [Guarded engine handoff](../../namchain/docs/daemon.md#guarded-live-parameter-handoff)
 - **Bank select from MIDI** is CC0 (the convention: bank, then PC); CC32 is ignored — 128 banks is
   enough, and one rule beats two.
 - **Unmapped `cc`** is acknowledged (the frame-level ACK is what the Pico needs) and counted;
@@ -507,6 +645,50 @@ can reach.
   filters in firmware. No event change, no version bump until it is needed.
 
 ## The relay, bypass, and what the panel shows
+
+The current output bypass is an engine route shared by UART and the service. The right-hand
+hold toggles it. For remote control, `GET /bypass` offers one change against the observed engine
+run and route revision. The service uses its followed state and withholds offers when that state
+is stale or a route change is still pending. An offer is single-use and lives for 500 ms in the pedal clock. A
+physical command advances the route revision. The engine checks the deadline again before
+rendering, allowing for a render period and the device output buffer. An expired change leaves
+the route as it was. These values are provisional until hardware timing is measured.
+
+ljoss reads offers in advance for the displayed pedal. A button press uses the offer it already has
+for the displayed run and route revision. When route feedback stalls, the control pauses and a
+press during the gap stays discarded after feedback recovers.
+
+The `output_bypass` object carries the requested and rendered selection, the last queued
+`revision`, the `resolved_revision` and whether it expired. The `render_route` is `rig`, `dry`,
+`muted` or `unknown`. It describes the renderer, with earlier audio still able to be in the
+playback queue. Apps read it from the running stream. A remote bypass action needs the dedicated
+route with a fresh offer. UART and mapped physical inputs use the local command. Bypass is scoped
+to the engine run, with rig output as the default on engine startup.
+
+A `cc` may map to `{"hold": "output_bypass"}`. A UART 2.1 CC at or above 64 requests dry
+output for that hold. Its matching release below 64 restores the renderer's current latch.
+The supported inputs are MIDI CC switches and the two on-pedal switches that report actual
+press and release edges. CC 80 on the pedal keeps its tap and long-press behavior. The service
+matches release by input session, source and CC. A link reset ends the session's hold, and
+closing the service's engine connection also releases it at the renderer. Held output survives
+preset selection and follows the route SSE feedback in both apps. The established latch may still
+change during a hold. Engines missing `output_bypass_hold` refuse this mapping. A remote
+`POST /event` cannot act as the owner of a physical hold.
+
+A mapping of `{"hold": {"block": "<element>"}}` holds bypass on a block with one bypassable
+render node. A press targets the current load and document revision. Its matching release
+targets that original press and load even after a preset switch. Repeated high CC values are
+part of the same press. The pedal publishes the renderer's `effect_hold` confirmation scoped
+to the playing load. The preset, Undo, restart checkpoint and whole-pedal output route stay
+independent of the hold. [Engine contract](../../namchain/docs/daemon.md#momentary-effect-bypass)
+
+The tuner view mounts its own ephemeral tuning nodes and may mute the processed signal. The
+dry route goes around that graph, while the engine's master mute and panic silence either route.
+Leaving the tuner with a tap still consumes the tap as before. Effect-block bypass and preset
+selection are separate actions. Neither action changes the whole-pedal route.
+
+### Relay fallback proposal
+
 
 The relay is the Pico's, physically (Phase 3.6): de-energised is bypass. Its rule is the
 decision the contract deferred, and it is **yours to make** (R4). Proposed:
@@ -532,12 +714,6 @@ decision the contract deferred, and it is **yours to make** (R4). Proposed:
 - **The alternative**, this document's first answer: leave the relay where it is on link loss,
   and energise it once, at boot. It never clicks after boot, but a hung or rebooting Core host is
   silence until the bypass hold.
-- **The bypass hold** (a 1 s press on the right-hand switch, cc 80) enters the tuner: the client that owns the UI
-  mounts an `nc.tuner` after each chain's input, whose output is silence, so the rig is muted
-  while the tuner is up. The service owns the state (`tuner`, `PUT /tuner`, the `tuner` event);
-  it is also mirrored in `running.bypass` because that is what the panel and the app already
-  read. A later tap on any footswitch leaves the tuner and is consumed. This is the pedal's
-  bypass until the relay (3.6) exists; with a relay the same state will drive it.
 - **`audio_ready`** is `engine.status` with `state == "running"` and `audible_generation > 0`: a
   device open and a document adopted. Not `audible_generation == generation`: namchain reports
   the previous generation as audible while any chain is still moving, so that test is false for
@@ -546,10 +722,8 @@ decision the contract deferred, and it is **yours to make** (R4). Proposed:
   the guitar, not silence.
 - The service's half of any rule: log, reopen the port with backoff, keep polling the engine,
   and let the session come back on the next `HELLO`.
-- **`STATE`'s `engine_muted`** (draft 1 called it `engine_bypass`) is the engine's mute
-  (`engine.mute`), which the app may set. The service does not mute for a bypass: the relay has
-  already disconnected the codec, and a mute on top would be a second, invisible state to
-  explain.
+- **`STATE`'s `engine_muted`** reports the engine's master mute. Relay position and effective
+  analog output after relay fallback still need their own hardware indication.
 - A switch that is not instant (the cold path, before M3) can leave the panel showing the
   requested rig name in a pending colour until `STATE` confirms it; the protocol's flags have
   free bits if a `switch_pending` bit is ever wanted, and this does not need one.

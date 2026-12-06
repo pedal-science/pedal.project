@@ -49,6 +49,7 @@ _SETTINGS = {
     "state_root": str,
     "cache_root": str,
     "autosave": bool,
+    "require_guarded_http": bool,
 }
 
 _INT_RANGES = {
@@ -94,6 +95,7 @@ class Config:
         state_root                                 bank.json and midi-map.json
         cache_root                                 what can be worked out again: the files' hashes
         autosave                                   whether pedald writes edits to the rig's library file
+        require_guarded_http                        require guarded selection, bank, history and library writes
     """
 
     def __init__(self):
@@ -116,6 +118,7 @@ class Config:
         self.state_root = DEFAULT_STATE_ROOT
         self.cache_root = DEFAULT_CACHE_ROOT
         self.autosave = False
+        self.require_guarded_http = False
 
     @classmethod
     def load(cls, path="/etc/pedal/pedald.json", engine_path="/etc/namchain/namchaind.json"):

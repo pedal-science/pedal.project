@@ -144,6 +144,29 @@ class EngineClientTest(unittest.TestCase):
         self.addCleanup(client.close)
         return client
 
+    def test_old_engine_does_not_receive_a_momentary_command_as_a_route_query(self):
+        engine = self.start_engine()
+        client = self.start_client(engine)
+        with self.assertRaises(EngineError) as refused:
+            client.output_bypass(hold="press")
+        self.assertEqual(refused.exception.code, "unsupported")
+        self.assertEqual([request["method"] for _, request in engine.requests], ["engine.hello"])
+
+    def test_a_physical_parameter_with_a_lost_receipt_is_never_replayed(self):
+        def lose_receipt(conn, request, connection, index):
+            conn.shutdown(socket.SHUT_RDWR)
+
+        engine = self.start_engine(lose_receipt)
+        client = self.start_client(engine)
+        client.hello()["features"] = ["live_params"]
+        op = {"op": "set_param", "node": "gain", "param": "gain_db", "value": 4}
+        with self.assertRaises(EngineError) as raised:
+            client.physical_params([op], chain="main", if_load="run:1")
+        self.assertEqual(raised.exception.code, "engine_unreachable")
+        patches = [(connection, request) for connection, request in engine.requests if request["method"] == "rig.patch"]
+        self.assertEqual(len(patches), 1)
+        self.assertEqual(patches[0][1]["live"], {"request": int(patches[0][1]["id"]), "physical": True})
+
     # ------------------------------------------------------------------ the wire
 
     def test_hello_frames_the_protocol_and_the_token(self):
@@ -536,6 +559,21 @@ class EngineClientTest(unittest.TestCase):
         self.assertEqual(mark_req["action"], "mark")
         self.assertEqual(mark_req["label"], "slate_head")
         self.assertEqual(mark_req["trigger_ns"], 123456789)
+
+    def test_a_lost_guarded_selection_reply_is_not_resubmitted(self):
+        def drop_reply(conn, request, connection, index):
+            conn.shutdown(socket.SHUT_RDWR)
+            conn.close()
+
+        engine = self.start_engine(drop_reply)
+        client = self.start_client(engine)
+        guard = {"engine_run_id": "run", "identity_key": "preset"}
+        with self.assertRaises(EngineError) as caught:
+            client.rig_switch("Clean.json", edit_recall=guard)
+        self.assertEqual(caught.exception.code, "outcome_unknown")
+        submitted = [req for _, req in engine.requests if req["method"] == "rig.switch"]
+        self.assertEqual(len(submitted), 1)
+        self.assertEqual(submitted[0]["edit_recall"], guard)
 
 
 if __name__ == "__main__":

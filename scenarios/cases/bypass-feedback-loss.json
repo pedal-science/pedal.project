@@ -1,0 +1,168 @@
+{
+  "id": "bypass-feedback-loss",
+  "title": "Dry bypass waits for fresh route feedback",
+  "goal": "Pause the remote bypass control when route replies stall and require a new press after recovery.",
+  "endTick": 6,
+  "leaseEnd": 2,
+  "events": [
+    "readBypassOffer",
+    "loseBypassFeedback",
+    "restoreBypassFeedback",
+    "dropBypassClick",
+    "sendBypassClick",
+    "adoptBypassClick",
+    "expireBypassClick",
+    "renderOutput",
+    "tick",
+    "observe",
+    "observeLocal"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing and ljoss has yet to receive an output route offer.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "bypassFeedback": true,
+        "bypassReady": false,
+        "bypassIntent": "idle"
+      }
+    },
+    {
+      "event": "readBypassOffer",
+      "actor": "ljoss",
+      "note": "A route read confirms the rig output and makes a brief bypass offer available.",
+      "state": {
+        "bypassReady": true
+      }
+    },
+    {
+      "event": "loseBypassFeedback",
+      "actor": "Wi-Fi",
+      "note": "Route responses stall. Commands can still reach the pedal.",
+      "state": {
+        "bypassFeedback": false
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The processed block plays through.",
+      "state": {
+        "tick": 1,
+        "queued": []
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The budget for the last received offer runs out.",
+      "state": {
+        "tick": 2,
+        "bypassReady": false
+      }
+    },
+    {
+      "event": "dropBypassClick",
+      "actor": "ljoss",
+      "note": "The bypass control is paused. This press has no offer and is discarded.",
+      "state": {
+        "bypassIntent": "discarded"
+      }
+    },
+    {
+      "event": "restoreBypassFeedback",
+      "actor": "Wi-Fi",
+      "note": "Route feedback returns while Clean continues playing.",
+      "state": {
+        "bypassFeedback": true
+      }
+    },
+    {
+      "event": "readBypassOffer",
+      "actor": "ljoss",
+      "note": "A new offer enables the control. The discarded press is still discarded.",
+      "state": {
+        "bypassReady": true
+      }
+    },
+    {
+      "event": "sendBypassClick",
+      "actor": "ljoss",
+      "note": "The player deliberately presses bypass again. This request carries the offer already on screen.",
+      "state": {
+        "bypassIntent": "sent"
+      }
+    },
+    {
+      "event": "adoptBypassClick",
+      "actor": "namchaind",
+      "note": "The renderer engages dry bypass inside the new request’s window.",
+      "state": {
+        "dry": true,
+        "bypassReady": false,
+        "bypassIntent": "applied"
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss confirms dry bypass for the same playing preset.",
+      "state": {
+        "observedDry": true
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The pedal display shows the same dry route.",
+      "state": {
+        "localDry": true
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "namchaind",
+      "note": "The renderer queues the first dry block.",
+      "state": {
+        "queued": [
+          9
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Dry input reaches the output.",
+      "state": {
+        "tick": 3,
+        "audible": 9,
+        "queued": []
+      }
+    }
+  ]
+}

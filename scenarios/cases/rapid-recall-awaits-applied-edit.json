@@ -1,0 +1,286 @@
+{
+  "id": "rapid-recall-awaits-applied-edit",
+  "title": "Return to a preset while its edit is catching up",
+  "goal": "Avoid older sound on rapid recall, keep the other preset playable, and recall the working edit during a delayed save.",
+  "endTick": 6,
+  "leaseEnd": 5,
+  "events": [
+    "send",
+    "admit",
+    "adopt",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal",
+    "stopConsumer",
+    "startConsumer",
+    "replayEdit",
+    "beginSave",
+    "projectPreset",
+    "projectHistory",
+    "finishSave",
+    "acknowledgeEdit",
+    "switchRig",
+    "refuseRecall",
+    "rejectLoad"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean starts at gain 4, with the same value on the card.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "savedUndo": 0,
+        "storage": "idle",
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "observedLocal": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "consumer": true,
+        "retained": false,
+        "covered": false,
+        "acknowledged": false,
+        "classified": false,
+        "recall": "idle",
+        "recallWorking": 4,
+        "recallSaved": 4
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "ljoss sends a preset edit for gain 6.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The engine reserves a place for the applied edit.",
+      "state": {
+        "request": "admitted"
+      }
+    },
+    {
+      "event": "stopConsumer",
+      "actor": "pedald",
+      "note": "The edit reader stalls. The physical controls and audio continue.",
+      "state": {
+        "consumer": false
+      }
+    },
+    {
+      "event": "adopt",
+      "actor": "namchaind",
+      "note": "The renderer applies gain 6 and the engine retains the exact change.",
+      "state": {
+        "request": "applied",
+        "applied": 6,
+        "queued": [
+          4,
+          6
+        ],
+        "retained": true
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "A block rendered at the previous setting plays first.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          6
+        ]
+      }
+    },
+    {
+      "event": "switchRig",
+      "actor": "Footswitch",
+      "note": "Lead has no edit waiting to be replayed, so the switch is eligible.",
+      "state": {
+        "load": 2,
+        "rig": "Lead",
+        "applied": 8,
+        "working": 8,
+        "saved": 8,
+        "queued": [
+          6,
+          8
+        ]
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss confirms Lead.",
+      "state": {
+        "observed": 8,
+        "observedRig": "Lead"
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The pedal display shows the same rig and value.",
+      "state": {
+        "observedLocal": 8,
+        "localRig": "Lead"
+      }
+    },
+    {
+      "event": "refuseRecall",
+      "actor": "Footswitch",
+      "note": "Clean's file still has gain 4. The engine refuses the recall and keeps Lead selected.",
+      "state": {
+        "recall": "pending"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Clean's last queued block still reaches the output.",
+      "state": {
+        "tick": 2,
+        "audible": 6,
+        "queued": [
+          8
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Lead is now audible. The refused recall added no block.",
+      "state": {
+        "tick": 3,
+        "audible": 8,
+        "queued": []
+      }
+    },
+    {
+      "event": "startConsumer",
+      "actor": "pedald",
+      "note": "The reader resumes. The refused press stays finished.",
+      "state": {
+        "consumer": true
+      }
+    },
+    {
+      "event": "replayEdit",
+      "actor": "pedald",
+      "note": "The working preset reaches gain 6. The stored revision still has gain 4.",
+      "state": {
+        "recallWorking": 6
+      }
+    },
+    {
+      "event": "beginSave",
+      "actor": "pedald",
+      "note": "A recoverable commit starts while Lead keeps playing.",
+      "state": {
+        "storage": "journal"
+      }
+    },
+    {
+      "event": "switchRig",
+      "actor": "Footswitch",
+      "note": "A fresh press selects the verified working preset, while its write is still pending.",
+      "state": {
+        "recall": "applied",
+        "load": 3,
+        "rig": "Clean",
+        "applied": 6,
+        "working": 6,
+        "saved": 4,
+        "queued": [
+          6
+        ]
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss confirms the new load from the pedal.",
+      "state": {
+        "observed": 6,
+        "observedRig": "Clean"
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The pedal display confirms Clean at gain 6.",
+      "state": {
+        "observedLocal": 6,
+        "localRig": "Clean"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The first block of the recalled working preset reaches the output.",
+      "state": {
+        "tick": 4,
+        "audible": 6,
+        "queued": []
+      }
+    },
+    {
+      "event": "projectPreset",
+      "actor": "pedald",
+      "note": "The writer publishes the preset from the recovery record.",
+      "state": {
+        "storage": "preset"
+      }
+    },
+    {
+      "event": "projectHistory",
+      "actor": "pedald",
+      "note": "The writer publishes its one undo step from the same record.",
+      "state": {
+        "storage": "history"
+      }
+    },
+    {
+      "event": "finishSave",
+      "actor": "pedald",
+      "note": "The preset and its history are now durable.",
+      "state": {
+        "saved": 6,
+        "recallSaved": 6,
+        "savedUndo": 1,
+        "storage": "idle",
+        "covered": true
+      }
+    },
+    {
+      "event": "acknowledgeEdit",
+      "actor": "pedald",
+      "note": "The engine can release the retained outcome.",
+      "state": {
+        "retained": false,
+        "acknowledged": true
+      }
+    }
+  ]
+}

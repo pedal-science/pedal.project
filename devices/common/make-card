@@ -159,6 +159,14 @@ for k in pedal rtpi namchain rigpa; do
 done
 find "$IN" -name .DS_Store -delete
 
+# Check from the exported sources. Locked revisions from before the checker existed
+# still rebuild from their own inputs.
+if (( DEV )) || [[ -d $IN/pedal/scenarios || -e $IN/pedal/scripts/check-live-scenarios ]]; then
+  "$IN/pedal/scripts/check-live-scenarios"
+else
+  log "locked pedal revision predates the scenario build check"
+fi
+
 # ------------------------------------------------------------------ the pedal kernel's artefacts
 # rtpi's build output, verified against the lock before any time is spent in the container. A
 # kernel is the one input where a silent difference is a card that boots the wrong thing, so each

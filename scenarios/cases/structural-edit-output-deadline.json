@@ -1,0 +1,144 @@
+{
+  "id": "structural-edit-output-deadline",
+  "title": "A prepared graph would reach the output too late",
+  "goal": "Keep the current sound when the remaining permit is shorter than the queued playback time.",
+  "endTick": 6,
+  "leaseEnd": 3,
+  "events": [
+    "send",
+    "admit",
+    "finishCompile",
+    "stageDocument",
+    "rejectLateDocument",
+    "adopt",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal",
+    "renderOutput"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean starts with the current graph and gain 4.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "The player adds a boost to the current rig revision.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The engine starts preparation on a worker. The running graph still owns the output.",
+      "state": {
+        "request": "admitted",
+        "preparation": "compiling"
+      }
+    },
+    {
+      "event": "finishCompile",
+      "actor": "namchaind",
+      "note": "The worker finishes building the candidate.",
+      "state": {
+        "preparation": "ready"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "One block from the current graph finishes playback.",
+      "state": {
+        "tick": 1,
+        "queued": []
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "Audio",
+      "note": "The active graph renders another block.",
+      "state": {
+        "queued": [
+          4
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The second playback opportunity passes.",
+      "state": {
+        "tick": 2,
+        "queued": []
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "Audio",
+      "note": "The current graph has a block waiting for playback.",
+      "state": {
+        "queued": [
+          4
+        ]
+      }
+    },
+    {
+      "event": "stageDocument",
+      "actor": "namchaind",
+      "note": "The control loop checks the load, revision and permit before offering the plan.",
+      "state": {
+        "preparation": "staged"
+      }
+    },
+    {
+      "event": "rejectLateDocument",
+      "actor": "namchaind",
+      "note": "The renderer sees that the first affected frame would miss the deadline.",
+      "state": {
+        "request": "expired",
+        "preparation": "discarded"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Only the current graph is heard.",
+      "state": {
+        "tick": 3,
+        "queued": [],
+        "link": "paused"
+      }
+    }
+  ]
+}

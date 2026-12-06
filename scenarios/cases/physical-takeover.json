@@ -1,0 +1,124 @@
+{
+  "id": "physical-takeover",
+  "title": "Expression takes over a drag",
+  "goal": "Take over from ljoss before a queued edit can affect the sound.",
+  "endTick": 6,
+  "leaseEnd": 3,
+  "events": [
+    "send",
+    "admit",
+    "adopt",
+    "expire",
+    "move",
+    "adoptPhysical",
+    "tick",
+    "observe",
+    "save",
+    "observeLocal"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing at gain 4. The renderer has already queued a block.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false, "localDry": false, "observedDry": false, "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "The player asks for gain 6 with a current permit. Gain 4 is still confirmed.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The pedal admits the edit. The renderer still owns the next boundary.",
+      "state": {
+        "request": "admitted"
+      }
+    },
+    {
+      "event": "move",
+      "actor": "MIDI",
+      "note": "The expression pedal moves to gain 2. The pending app edit is superseded.",
+      "state": {
+        "request": "superseded",
+        "physical": "pending"
+      }
+    },
+    {
+      "event": "adoptPhysical",
+      "actor": "namchaind",
+      "note": "The renderer takes the new physical target. The old block is already queued.",
+      "state": {
+        "physical": "applied",
+        "applied": 2,
+        "queued": [
+          4,
+          2
+        ]
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "rigpa receives the applied gain over the local connection.",
+      "state": {
+        "observedLocal": 2
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Previously rendered gain-4 audio plays out.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          2
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The first block influenced by the expression pedal reaches the output.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 2
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss adopts the confirmed performance value. The preset remains at 4.",
+      "state": {
+        "observed": 2
+      }
+    }
+  ]
+}

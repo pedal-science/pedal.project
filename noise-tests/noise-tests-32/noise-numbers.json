@@ -1,0 +1,601 @@
+{
+  "title": "The codec's input noise \u2014 2026-10-14",
+  "meta": "2026-10-14 &middot; just codec",
+  "checked_against": "scripts/codec-noise.py",
+  "captures": [
+    {
+      "seconds": 18.0,
+      "rms_dbfs": -78.25,
+      "rms_a_dbfs": -92.31,
+      "peak_dbfs": -68.84,
+      "raw_rms_dbfs": -78.2,
+      "outside_band_db": 0.05,
+      "full_scale_v": 1.0,
+      "dc_offset": -6.843459e-06,
+      "dc_offset_uv": -6.84,
+      "rms_uv": 122.34,
+      "rms_a_uv": 24.23,
+      "bands": [
+        {
+          "from": 31.5,
+          "to": 63,
+          "dbfs": -79.9,
+          "share": 68.9
+        },
+        {
+          "from": 63,
+          "to": 125,
+          "dbfs": -84.5,
+          "share": 23.7
+        },
+        {
+          "from": 125,
+          "to": 250,
+          "dbfs": -95.1,
+          "share": 2.1
+        },
+        {
+          "from": 250,
+          "to": 500,
+          "dbfs": -102.8,
+          "share": 0.4
+        },
+        {
+          "from": 500,
+          "to": 1000,
+          "dbfs": -105.3,
+          "share": 0.2
+        },
+        {
+          "from": 1000,
+          "to": 2000,
+          "dbfs": -103.5,
+          "share": 0.3
+        },
+        {
+          "from": 2000,
+          "to": 4000,
+          "dbfs": -100.7,
+          "share": 0.6
+        },
+        {
+          "from": 4000,
+          "to": 8000,
+          "dbfs": -98.2,
+          "share": 1.0
+        },
+        {
+          "from": 8000,
+          "to": 16000,
+          "dbfs": -95.2,
+          "share": 2.0
+        },
+        {
+          "from": 16000,
+          "to": 20000,
+          "dbfs": -98.1,
+          "share": 1.0
+        }
+      ],
+      "lines": [
+        {
+          "hz": 49.1,
+          "dbfs": -91.77,
+          "band": "low"
+        },
+        {
+          "hz": 49.8,
+          "dbfs": -82.02,
+          "band": "low"
+        },
+        {
+          "hz": 50.5,
+          "dbfs": -84.78,
+          "band": "low"
+        },
+        {
+          "hz": 99.6,
+          "dbfs": -87.87,
+          "band": "low"
+        },
+        {
+          "hz": 100.3,
+          "dbfs": -87.55,
+          "band": "low"
+        },
+        {
+          "hz": 1500.0,
+          "dbfs": -115.02,
+          "band": "high"
+        },
+        {
+          "hz": 2249.3,
+          "dbfs": -120.39,
+          "band": "high"
+        },
+        {
+          "hz": 2250.0,
+          "dbfs": -114.61,
+          "band": "high"
+        },
+        {
+          "hz": 2250.7,
+          "dbfs": -120.2,
+          "band": "high"
+        },
+        {
+          "hz": 3000.0,
+          "dbfs": -117.67,
+          "band": "high"
+        }
+      ],
+      "lines_low": [
+        {
+          "hz": 49.1,
+          "dbfs": -91.77
+        },
+        {
+          "hz": 49.8,
+          "dbfs": -82.02
+        },
+        {
+          "hz": 50.5,
+          "dbfs": -84.78
+        },
+        {
+          "hz": 99.6,
+          "dbfs": -87.87
+        },
+        {
+          "hz": 100.3,
+          "dbfs": -87.55
+        }
+      ],
+      "lines_high": [
+        {
+          "hz": 1500.0,
+          "dbfs": -115.02
+        },
+        {
+          "hz": 2249.3,
+          "dbfs": -120.39
+        },
+        {
+          "hz": 2250.0,
+          "dbfs": -114.61
+        },
+        {
+          "hz": 2250.7,
+          "dbfs": -120.2
+        },
+        {
+          "hz": 3000.0,
+          "dbfs": -117.67
+        }
+      ],
+      "mains": [
+        {
+          "nominal_hz": 50.0,
+          "hz": 49.8,
+          "dbfs": -82.02
+        },
+        {
+          "nominal_hz": 100.0,
+          "hz": 100.34,
+          "dbfs": -87.55
+        },
+        {
+          "nominal_hz": 150.0,
+          "hz": 150.15,
+          "dbfs": -114.46
+        }
+      ],
+      "bin_hz": 0.732421875,
+      "id": "engine-muted",
+      "label": "Engine running, muted \u2014 the pedal's normal state",
+      "note": "<p>The engine holds the codec and renders its document, muted, which is what the player's audio path carries. Captured through <code>namchainctl record</code>: the engine's own capture path, the one the bench test's \u201cGuitar input noise\u201d uses. 2026-10-11 read &minus;75.3 dBFS(A) here at 64-frame periods.</p>",
+      "file": "engine-muted.wav",
+      "channel": 0,
+      "trim_seconds": 2.0,
+      "check_db": 0.0,
+      "checked": true,
+      "norm_gain_db": 65.8
+    },
+    {
+      "seconds": 18.0,
+      "rms_dbfs": -77.84,
+      "rms_a_dbfs": -88.22,
+      "peak_dbfs": -67.05,
+      "raw_rms_dbfs": -77.72,
+      "outside_band_db": 0.12,
+      "full_scale_v": 1.0,
+      "dc_offset": -4.237957e-06,
+      "dc_offset_uv": -4.24,
+      "rms_uv": 128.26,
+      "rms_a_uv": 38.8,
+      "bands": [
+        {
+          "from": 31.5,
+          "to": 63,
+          "dbfs": -79.9,
+          "share": 62.8
+        },
+        {
+          "from": 63,
+          "to": 125,
+          "dbfs": -84.5,
+          "share": 21.5
+        },
+        {
+          "from": 125,
+          "to": 250,
+          "dbfs": -95.1,
+          "share": 1.9
+        },
+        {
+          "from": 250,
+          "to": 500,
+          "dbfs": -101.6,
+          "share": 0.4
+        },
+        {
+          "from": 500,
+          "to": 1000,
+          "dbfs": -102.2,
+          "share": 0.4
+        },
+        {
+          "from": 1000,
+          "to": 2000,
+          "dbfs": -99.3,
+          "share": 0.7
+        },
+        {
+          "from": 2000,
+          "to": 4000,
+          "dbfs": -96.4,
+          "share": 1.4
+        },
+        {
+          "from": 4000,
+          "to": 8000,
+          "dbfs": -93.4,
+          "share": 2.8
+        },
+        {
+          "from": 8000,
+          "to": 16000,
+          "dbfs": -90.4,
+          "share": 5.5
+        },
+        {
+          "from": 16000,
+          "to": 20000,
+          "dbfs": -93.4,
+          "share": 2.8
+        }
+      ],
+      "lines": [
+        {
+          "hz": 49.1,
+          "dbfs": -91.47,
+          "band": "low"
+        },
+        {
+          "hz": 49.8,
+          "dbfs": -81.97,
+          "band": "low"
+        },
+        {
+          "hz": 50.5,
+          "dbfs": -84.92,
+          "band": "low"
+        },
+        {
+          "hz": 99.6,
+          "dbfs": -87.67,
+          "band": "low"
+        },
+        {
+          "hz": 100.3,
+          "dbfs": -87.74,
+          "band": "low"
+        },
+        {
+          "hz": 1599.6,
+          "dbfs": -121.27,
+          "band": "high"
+        },
+        {
+          "hz": 4845.7,
+          "dbfs": -121.07,
+          "band": "high"
+        },
+        {
+          "hz": 10119.1,
+          "dbfs": -120.9,
+          "band": "high"
+        },
+        {
+          "hz": 11455.1,
+          "dbfs": -121.08,
+          "band": "high"
+        },
+        {
+          "hz": 15990.2,
+          "dbfs": -121.18,
+          "band": "high"
+        }
+      ],
+      "lines_low": [
+        {
+          "hz": 49.1,
+          "dbfs": -91.47
+        },
+        {
+          "hz": 49.8,
+          "dbfs": -81.97
+        },
+        {
+          "hz": 50.5,
+          "dbfs": -84.92
+        },
+        {
+          "hz": 99.6,
+          "dbfs": -87.67
+        },
+        {
+          "hz": 100.3,
+          "dbfs": -87.74
+        }
+      ],
+      "lines_high": [
+        {
+          "hz": 1599.6,
+          "dbfs": -121.27
+        },
+        {
+          "hz": 4845.7,
+          "dbfs": -121.07
+        },
+        {
+          "hz": 10119.1,
+          "dbfs": -120.9
+        },
+        {
+          "hz": 11455.1,
+          "dbfs": -121.08
+        },
+        {
+          "hz": 15990.2,
+          "dbfs": -121.18
+        }
+      ],
+      "mains": [
+        {
+          "nominal_hz": 50.0,
+          "hz": 49.8,
+          "dbfs": -81.97
+        },
+        {
+          "nominal_hz": 100.0,
+          "hz": 99.61,
+          "dbfs": -87.67
+        },
+        {
+          "nominal_hz": 150.0,
+          "hz": 150.15,
+          "dbfs": -114.46
+        }
+      ],
+      "bin_hz": 0.732421875,
+      "id": "playback-open",
+      "label": "Engine stopped, a silent playback stream open",
+      "note": "<p>No engine, but a silent <code>aplay</code> holds the playback path open \u2014 the codec state the engine leaves it in. On 2026-10-11 this converter's capture-only state was about 15 dB louder in the 4\u201316 kHz bands and this arm read &minus;79.9 dBFS(A), the quietest of that session's arms \u2014 not of every session's since.</p>",
+      "file": "playback-open.wav",
+      "channel": 0,
+      "trim_seconds": 2.0,
+      "check_db": 0.0,
+      "checked": true,
+      "norm_gain_db": 64.0
+    },
+    {
+      "seconds": 18.0,
+      "rms_dbfs": -78.36,
+      "rms_a_dbfs": -93.23,
+      "peak_dbfs": -64.47,
+      "raw_rms_dbfs": -78.28,
+      "outside_band_db": 0.08,
+      "full_scale_v": 1.0,
+      "dc_offset": -6.825375e-06,
+      "dc_offset_uv": -6.83,
+      "rms_uv": 120.78,
+      "rms_a_uv": 21.81,
+      "bands": [
+        {
+          "from": 31.5,
+          "to": 63,
+          "dbfs": -79.9,
+          "share": 69.4
+        },
+        {
+          "from": 63,
+          "to": 125,
+          "dbfs": -84.6,
+          "share": 23.9
+        },
+        {
+          "from": 125,
+          "to": 250,
+          "dbfs": -95.1,
+          "share": 2.1
+        },
+        {
+          "from": 250,
+          "to": 500,
+          "dbfs": -103.0,
+          "share": 0.3
+        },
+        {
+          "from": 500,
+          "to": 1000,
+          "dbfs": -106.9,
+          "share": 0.1
+        },
+        {
+          "from": 1000,
+          "to": 2000,
+          "dbfs": -105.0,
+          "share": 0.2
+        },
+        {
+          "from": 2000,
+          "to": 4000,
+          "dbfs": -102.1,
+          "share": 0.4
+        },
+        {
+          "from": 4000,
+          "to": 8000,
+          "dbfs": -99.0,
+          "share": 0.9
+        },
+        {
+          "from": 8000,
+          "to": 16000,
+          "dbfs": -96.0,
+          "share": 1.7
+        },
+        {
+          "from": 16000,
+          "to": 20000,
+          "dbfs": -98.9,
+          "share": 0.9
+        }
+      ],
+      "lines": [
+        {
+          "hz": 49.1,
+          "dbfs": -91.17,
+          "band": "low"
+        },
+        {
+          "hz": 49.8,
+          "dbfs": -82.0,
+          "band": "low"
+        },
+        {
+          "hz": 50.5,
+          "dbfs": -85.2,
+          "band": "low"
+        },
+        {
+          "hz": 99.6,
+          "dbfs": -87.51,
+          "band": "low"
+        },
+        {
+          "hz": 100.3,
+          "dbfs": -88.07,
+          "band": "low"
+        },
+        {
+          "hz": 1669.9,
+          "dbfs": -128.96,
+          "band": "high"
+        },
+        {
+          "hz": 5220.7,
+          "dbfs": -129.36,
+          "band": "high"
+        },
+        {
+          "hz": 17654.3,
+          "dbfs": -129.11,
+          "band": "high"
+        },
+        {
+          "hz": 18955.1,
+          "dbfs": -129.32,
+          "band": "high"
+        },
+        {
+          "hz": 19189.5,
+          "dbfs": -129.11,
+          "band": "high"
+        }
+      ],
+      "lines_low": [
+        {
+          "hz": 49.1,
+          "dbfs": -91.17
+        },
+        {
+          "hz": 49.8,
+          "dbfs": -82.0
+        },
+        {
+          "hz": 50.5,
+          "dbfs": -85.2
+        },
+        {
+          "hz": 99.6,
+          "dbfs": -87.51
+        },
+        {
+          "hz": 100.3,
+          "dbfs": -88.07
+        }
+      ],
+      "lines_high": [
+        {
+          "hz": 1669.9,
+          "dbfs": -128.96
+        },
+        {
+          "hz": 5220.7,
+          "dbfs": -129.36
+        },
+        {
+          "hz": 17654.3,
+          "dbfs": -129.11
+        },
+        {
+          "hz": 18955.1,
+          "dbfs": -129.32
+        },
+        {
+          "hz": 19189.5,
+          "dbfs": -129.11
+        }
+      ],
+      "mains": [
+        {
+          "nominal_hz": 50.0,
+          "hz": 49.8,
+          "dbfs": -82.0
+        },
+        {
+          "nominal_hz": 100.0,
+          "hz": 99.61,
+          "dbfs": -87.51
+        },
+        {
+          "nominal_hz": 150.0,
+          "hz": 150.15,
+          "dbfs": -114.75
+        }
+      ],
+      "bin_hz": 0.732421875,
+      "id": "capture-only",
+      "label": "Engine stopped, capture only (no playback stream)",
+      "note": "<p>The engine stopped and <code>arecord</code> on its own. The arm the earlier logs quote, and the least repeatable of the three: 2026-10-11 read &minus;75.8 dBFS(A) in the settled re-run, but 4\u201316 kHz dominated and 15 dB louder with the Pico attached earlier the same day.</p>",
+      "file": "capture-only.wav",
+      "channel": 0,
+      "trim_seconds": 2.0,
+      "check_db": 0.0,
+      "checked": true,
+      "norm_gain_db": 61.5
+    }
+  ]
+}

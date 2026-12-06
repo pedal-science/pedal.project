@@ -1,0 +1,153 @@
+{
+  "id": "cross-chain-parameter-batch",
+  "title": "Two chains take a live edit together",
+  "goal": "Change guitar gain and vocal delay at one render boundary and save them as one undo step.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "send",
+    "admit",
+    "adopt",
+    "expire",
+    "loseBatchTarget",
+    "rejectBatch",
+    "move",
+    "adoptPhysical",
+    "observe",
+    "observeLocal",
+    "tick",
+    "save",
+    "loseVoiceTarget"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean starts with guitar gain 4 and vocal delay at 12 samples.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "delay": 12,
+        "savedDelay": 12,
+        "observedDelay": 12,
+        "localDelay": 12,
+        "audibleDelay": 12,
+        "voiceReady": true,
+        "queuedDelay": [
+          12
+        ]
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "ljoss requests guitar gain 6 and vocal delay of 19 samples in one edit to the current load.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The engine reserves room for every value and one complete applied outcome.",
+      "state": {
+        "request": "admitted"
+      }
+    },
+    {
+      "event": "adopt",
+      "actor": "namchaind",
+      "note": "Each chain passes its own render check. The engine claims both updates before rendering the next block.",
+      "state": {
+        "request": "applied",
+        "applied": 6,
+        "working": 6,
+        "delay": 19,
+        "queued": [
+          4,
+          6
+        ],
+        "queuedDelay": [
+          12,
+          19
+        ]
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "Both confirmed values arrive for the same applied revision.",
+      "state": {
+        "observed": 6,
+        "observedDelay": 19
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel shows the same complete revision.",
+      "state": {
+        "observedLocal": 6,
+        "localDelay": 19
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The previous gain and delay still play from the output buffer.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          6
+        ],
+        "queuedDelay": [
+          19
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The guitar gain and vocal delay first reach playback together.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 6,
+        "audibleDelay": 19,
+        "queuedDelay": []
+      }
+    },
+    {
+      "event": "save",
+      "actor": "pedald",
+      "note": "The two applied values reach the preset together with one undo step.",
+      "state": {
+        "saved": 6,
+        "savedDelay": 19,
+        "savedUndo": 1
+      }
+    }
+  ]
+}

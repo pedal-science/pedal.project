@@ -12,9 +12,7 @@ import time
 
 from .resume import write_atomic_plain
 
-MAX_STEPS = 100
-MAX_RIG_BYTES = 64 << 10
-MAX_TOTAL_BYTES = 2 << 20
+MAX_STEPS = 10_000
 GAP_S = 1.5
 
 
@@ -119,25 +117,48 @@ class History:
         self.rig = None
         self.undo_steps = []         # oldest first
         self.redo_steps = []         # the next redo last
+        self.edit_position = None   # covered outcome position in this preset, scoped to one engine run
+        self.legacy_sequence = None  # newer edits from paths that have yet to join the feed
+        self.revision = 0
         self._open = None            # the step still growing: {before, gesture, keys, last}
 
     def _path(self, rig):
         return os.path.join(self.root, rig + ".json")
 
     # ------------------------------------------------------------------ which rig
-    def use(self, rig):
-        """Make this rig's history the current one. A step still growing is closed against its stored
-        state by `close` first, which the daemon does when it saves."""
+    def use(self, rig, snapshot=None):
+        """Follow a rig's working history when available, or read its committed history."""
         if rig == self.rig:
             return
         self.rig, self.undo_steps, self.redo_steps, self._open = rig, [], [], None
+        self.edit_position = None
+        self.legacy_sequence = None
+        self.revision = 0
         if not rig:
             return
         try:
-            with open(self._path(rig), encoding="utf-8") as handle:
-                document = json.load(handle)
-            self.undo_steps = document.get("undo") or []
-            self.redo_steps = document.get("redo") or []
+            if snapshot is None:
+                with open(self._path(rig), encoding="utf-8") as handle:
+                    snapshot = json.load(handle)
+            undo = snapshot.get("undo") or []
+            redo = snapshot.get("redo") or []
+            if not isinstance(undo, list) or not isinstance(redo, list):
+                raise ValueError("undo and redo must be lists")
+            self.redo_steps = redo[-MAX_STEPS:]
+            remaining = MAX_STEPS - len(self.redo_steps)
+            self.undo_steps = undo[-remaining:] if remaining else []
+            revision = snapshot.get("revision")
+            if type(revision) is int and revision >= 0:
+                self.revision = revision
+            covered = snapshot.get("edit_position")
+            if (isinstance(covered, dict) and isinstance(covered.get("engine_run_id"), str)
+                    and isinstance(covered.get("preset_id"), str)
+                    and type(covered.get("position")) is int and covered["position"] > 0):
+                self.edit_position = covered.copy()
+            sequence = snapshot.get("legacy_sequence")
+            if (isinstance(sequence, list) and len(sequence) == 2 and isinstance(sequence[0], str)
+                    and type(sequence[1]) is int):
+                self.legacy_sequence = sequence.copy()
         except FileNotFoundError:
             pass
         except (OSError, ValueError, AttributeError) as exc:
@@ -160,25 +181,46 @@ class History:
             self.redo_steps = []
         self._open["last"] = now
         self._open["after"] = after
+        self.revision += 1
+
+    def note_retained(self, before, after, keys, client, gesture):
+        """Continue a durable gesture if the next exact sample arrives after a save or restart."""
+        if (self._open is None and self.undo_steps and not self.redo_steps
+                and self.undo_steps[-1].get("retained_gesture") == gesture):
+            step = self.undo_steps.pop()
+            before = apply(before, step["delta"], forwards=False)
+        self.note(before, after, keys, client, gesture)
+
+    def _step(self, step):
+        change = delta(step["before"], step["after"])
+        if not change:
+            return None
+        saved = {"at": round(self.wall(), 3), "client": step["client"],
+                 "keys": [list(key) for key in sorted(step["keys"])], "delta": change}
+        if isinstance(step["gesture"], list):
+            saved["retained_gesture"] = step["gesture"]
+        return saved
 
     def close(self, _stored=None):
         """End the growing step, so the next edit starts another and it can be undone."""
         step, self._open = self._open, None
         if step is None:
             return
-        change = delta(step["before"], step["after"])
-        if not change:
+        saved = self._step(step)
+        if saved is None:
             return
-        self.undo_steps.append({"at": round(self.wall(), 3), "client": step["client"],
-                                "keys": [list(key) for key in sorted(step["keys"])], "delta": change})
-        self._trim()
-
-    def _trim(self):
+        self.undo_steps.append(saved)
         del self.undo_steps[:-MAX_STEPS]
-        while len(self.undo_steps) > 1 and len(json.dumps(self.undo_steps)) > MAX_RIG_BYTES:
-            del self.undo_steps[0]
 
     # ------------------------------------------------------------------ undo and redo
+    def preview(self, stored, forwards):
+        """Find the requested document without closing a gesture or moving the history cursor."""
+        steps = self.redo_steps if forwards else self.undo_steps
+        step = self._step(self._open) if not forwards and self._open is not None else None
+        if step is None and steps:
+            step = steps[-1]
+        return apply(stored, step["delta"], forwards=forwards) if step else None
+
     def undo(self, stored):
         """The stored document one step back, or None. The step moves to redo once it has landed."""
         self.close()
@@ -188,6 +230,7 @@ class History:
 
     def undone(self):
         self.redo_steps.append(self.undo_steps.pop())
+        self.revision += 1
 
     def redo(self, stored):
         self.close()
@@ -197,61 +240,46 @@ class History:
 
     def redone(self):
         self.undo_steps.append(self.redo_steps.pop())
+        self.revision += 1
 
     def counts(self):
-        return {"undo": len(self.undo_steps) + (1 if self._open else 0), "redo": len(self.redo_steps)}
+        return {"undo": min(MAX_STEPS, len(self.undo_steps) + (1 if self._open else 0)),
+                "redo": len(self.redo_steps)}
 
     def listing(self):
         def row(step):
             return {"at": step.get("at"), "client": step.get("client"), "keys": step.get("keys")}
-        self.close()
-        return {"rig": self.rig, "undo": [row(s) for s in reversed(self.undo_steps)],
-                "redo": [row(s) for s in reversed(self.redo_steps)]}
+        current = self.snapshot()
+        return {"rig": self.rig, "undo": [row(s) for s in reversed(current["undo"])],
+                "redo": [row(s) for s in reversed(current["redo"])]}
 
     # ------------------------------------------------------------------ the card
+    def snapshot(self):
+        """Capture both stacks, including the growing step, without closing the gesture."""
+        steps = self.undo_steps[-MAX_STEPS:]
+        if self._open is not None:
+            saved = self._step(self._open)
+            if saved is not None:
+                steps.append(saved)
+        snapshot = {"undo": steps[-MAX_STEPS:], "redo": self.redo_steps[:]}
+        if self.revision:
+            snapshot["revision"] = self.revision
+        if self.edit_position is not None:
+            snapshot["edit_position"] = self.edit_position.copy()
+        if self.legacy_sequence is not None:
+            snapshot["legacy_sequence"] = self.legacy_sequence.copy()
+        return snapshot
+
     def save(self):
         """Write this rig's history, including the step still growing, which stays open."""
-        if not self.rig:
-            return
-        steps = list(self.undo_steps)
-        if self._open is not None:
-            change = delta(self._open["before"], self._open["after"])
-            if change:
-                steps.append({"at": round(self.wall(), 3), "client": self._open["client"],
-                              "keys": [list(key) for key in sorted(self._open["keys"])], "delta": change})
-        os.makedirs(self.root, exist_ok=True)
-        write_atomic_plain(self._path(self.rig), json.dumps({"undo": steps, "redo": self.redo_steps}, ensure_ascii=False))
-        self._trim_all()
-
-    def _trim_all(self):
-        """All rigs together stay under the limit, losing the file touched longest ago."""
-        try:
-            files = [os.path.join(self.root, name) for name in os.listdir(self.root) if name.endswith(".json")]
-            stats = sorted(((os.stat(path).st_mtime, os.stat(path).st_size, path) for path in files))
-        except OSError:
-            return
-        total = sum(size for _, size, _ in stats)
-        for _, size, path in stats:
-            if total <= MAX_TOTAL_BYTES or path == self._path(self.rig):
-                continue
-            os.unlink(path)
-            total -= size
-            self.log(f"history over its limit: dropped {os.path.basename(path)}")
+        if self.rig:
+            write_atomic_plain(self._path(self.rig), json.dumps(self.snapshot(), ensure_ascii=False))
 
     def renamed(self, old, new):
-        try:
-            os.replace(self._path(old), self._path(new))
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            self.log(f"could not move the history of '{old}': {exc}")
+        """Follow the name already committed by the library."""
         if self.rig == old:
             self.rig = new
 
     def deleted(self, rig):
-        try:
-            os.unlink(self._path(rig))
-        except OSError:
-            pass
         if self.rig == rig:
-            self.rig, self.undo_steps, self.redo_steps, self._open = None, [], [], None
+            self.use(None)

@@ -6,7 +6,8 @@ workstation helper, because pedal-diag on Core cannot see the computer's USB.
 
 Noise benchtests follow the 2026-10-11 method: the engine keeps running and is muted (its playback
 path held open), the capture is 20 s at 48 kHz and the first 2 s are dropped, and the previous mute
-is put back afterwards. Output benchtests have the helper record the audio interface (`capture`);
+is restored if the measurement still owns it. Output benchtests have the helper record the audio
+interface (`capture`);
 input benchtests have the engine record what the codec hears (`engine.record`) and hand the WAV to
 the helper (`analyse_recording`). The FFT stays on the workstation. This module never stops
 namchaind, never runs arecord, and never touches the period size.
@@ -113,24 +114,40 @@ class RealBench:
 
     @contextlib.contextmanager
     def muted(self, ctx):
-        """The engine muted for the measurement, and its previous mute put back whatever happens."""
+        """Confirm the measurement mute and restore it while its receipt is current."""
         client = self.engine()
         try:
-            status = client.status()
-            previous = bool((status.get("status") or status).get("mute", False))
-            client.call("engine.mute", mute=True)
-        except EngineError as exc:
-            client.close()
-            raise NotRun("Not run: the engine is not answering, so it cannot be muted for the "
-                         "measurement. \"Sound device and engine\" says why.", str(exc))
-        try:
-            ctx.sleep(MUTE_SETTLE_S)
-            yield client
-        finally:
             try:
-                client.call("engine.mute", mute=previous)
+                features = client.hello().get("features", ())
+                guarded = "live_mute" in features
+                receipt = None
+                if guarded:
+                    receipt = client.guarded_master_mute(True)
+                    previous = receipt["previous_mute"]
+                else:
+                    status = client.status()
+                    previous = bool((status.get("status") or status).get("mute", False))
+                    client.call("engine.mute", mute=True)
             except EngineError as exc:
-                self.log("the engine's mute could not be put back to %s: %s" % (previous, exc))
+                raise NotRun("Not run: the measurement mute could not be confirmed.", str(exc)) from exc
+            completed = False
+            try:
+                if not ctx.sleep(MUTE_SETTLE_S):
+                    raise NotRun("Not run: the run stopped before the measurement.")
+                yield client
+                completed = True
+            finally:
+                try:
+                    if guarded:
+                        client.guarded_master_mute(previous, after=receipt)
+                    else:
+                        client.call("engine.mute", mute=previous)
+                except EngineError as exc:
+                    self.log("the engine's previous mute could not be restored: %s" % exc)
+                    if guarded and completed:
+                        raise NotRun("Not run: continuous measurement mute could not be confirmed.",
+                                     str(exc)) from exc
+        finally:
             client.close()
 
     # -- the measurements -------------------------------------------------------------------------

@@ -1,0 +1,104 @@
+{
+  "id": "structural-edit-preparation-timeout",
+  "title": "Compilation outlasts the edit's permit",
+  "goal": "Keep the old graph playing when preparation is slow and discard the result when the worker finishes.",
+  "endTick": 4,
+  "leaseEnd": 2,
+  "events": [
+    "send",
+    "admit",
+    "finishCompile",
+    "stageDocument",
+    "rejectLateDocument",
+    "adopt",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean starts with the current graph and gain 4.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "The player adds a boost to the current rig revision.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The engine starts preparation on a worker. The running graph still owns the output.",
+      "state": {
+        "request": "admitted",
+        "preparation": "compiling"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The current graph keeps playing while the worker runs.",
+      "state": {
+        "tick": 1,
+        "queued": []
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The permit reaches its deadline with compilation still in progress.",
+      "state": {
+        "tick": 2,
+        "link": "paused"
+      }
+    },
+    {
+      "event": "expire",
+      "actor": "namchaind",
+      "note": "The request expires before anything is handed to the renderer.",
+      "state": {
+        "request": "expired"
+      }
+    },
+    {
+      "event": "finishCompile",
+      "actor": "namchaind",
+      "note": "The late result cannot install. A new edit would need a fresh permit.",
+      "state": {
+        "preparation": "discarded"
+      }
+    }
+  ]
+}

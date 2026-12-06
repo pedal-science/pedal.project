@@ -1,0 +1,107 @@
+{
+  "id": "dismiss-tuner-before-adoption",
+  "title": "Closing a pending tuner panel keeps playback audible",
+  "goal": "Cancel this panel's queued tuner open before it can silence new audio.",
+  "endTick": 4,
+  "leaseEnd": 3,
+  "events": [
+    "openTuner",
+    "closeTunerLocally",
+    "refuseOldTuner",
+    "renderOutput",
+    "switchRig",
+    "toggleOutput",
+    "tick",
+    "observe",
+    "observeLocal",
+    "queueTunerOpen",
+    "dismissPendingTuner"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing. A processed block is already in the output queue.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "tunerOn": false,
+        "tunerRevision": 0,
+        "staleTunerRefused": false,
+        "tunerOpening": false,
+        "tunerOpenCancelled": false
+      }
+    },
+    {
+      "event": "queueTunerOpen",
+      "actor": "ljoss",
+      "note": "The app has requested tuning. The renderer has not claimed it.",
+      "state": {
+        "tunerOpening": true
+      }
+    },
+    {
+      "event": "dismissPendingTuner",
+      "actor": "namchaind",
+      "note": "The app dismisses its own open within the original permit. The renderer will not mute.",
+      "state": {
+        "tunerOpening": false,
+        "tunerOpenCancelled": true,
+        "tunerRevision": 2
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "namchaind",
+      "note": "A new Clean block joins the existing buffer.",
+      "state": {
+        "queued": [
+          4,
+          4
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The original Clean block plays.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          4
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The next block is still audible.",
+      "state": {
+        "tick": 2,
+        "queued": []
+      }
+    }
+  ]
+}

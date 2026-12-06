@@ -1,0 +1,133 @@
+{
+  "id": "library-create-commits-after-selection-expires",
+  "title": "A slow preset creation misses the live switch",
+  "goal": "Keep Clean playing and retain the new preset when storage outlasts the switch deadline.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "send",
+    "adoptSelection",
+    "cancelSelection",
+    "rejectLateDocument",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal",
+    "admit",
+    "finishCompile",
+    "stageDocument",
+    "beginLibraryWrite",
+    "commitLibraryWrite",
+    "commitLibraryBank"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is confirmed and playing. Lead is the name the player will give the new preset.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "savedUndo": 0,
+        "storage": "idle",
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "observedLocal": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle",
+        "libraryWrite": "idle",
+        "libraryBank": "idle"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "The player asks the pedal to create Lead and switch to it.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "beginLibraryWrite",
+      "actor": "pedald",
+      "note": "The file worker starts writing the preset while Clean keeps playing.",
+      "state": {
+        "libraryWrite": "writing"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The buffered Clean block reaches the output.",
+      "state": {
+        "tick": 1,
+        "queued": []
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Clean continues while the file write is pending.",
+      "state": {
+        "tick": 2
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The app still has no completed switch to show.",
+      "state": {
+        "tick": 3
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The original selection permit expires.",
+      "state": {
+        "tick": 4,
+        "link": "paused"
+      }
+    },
+    {
+      "event": "expire",
+      "actor": "pedald",
+      "note": "The expired selection cannot be admitted.",
+      "state": {
+        "request": "expired"
+      }
+    },
+    {
+      "event": "commitLibraryWrite",
+      "actor": "pedald",
+      "note": "The new preset file is committed.",
+      "state": {
+        "libraryWrite": "committed"
+      }
+    },
+    {
+      "event": "commitLibraryBank",
+      "actor": "pedald",
+      "note": "The bank adds Lead. The reply confirms both writes and reports that the switch expired.",
+      "state": {
+        "libraryBank": "committed"
+      }
+    }
+  ]
+}

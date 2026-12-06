@@ -1,0 +1,150 @@
+{
+  "id": "competing-undo-same-history-head",
+  "title": "Two Undo requests name the same history head",
+  "goal": "Move the shared cursor once and refuse the second request from the old head.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "firstUndo",
+    "adoptFirstUndo",
+    "rejectFirstUndo",
+    "confirmHistory",
+    "saveHistory",
+    "tick",
+    "observe",
+    "observeLocal",
+    "secondUndo",
+    "adoptSecondUndo",
+    "rejectSecondUndo"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing with one edit in its saved undo history.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "savedUndo": 1,
+        "storage": "idle",
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "observedLocal": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "historyHead": 1,
+        "historyFirst": "idle",
+        "historySecond": "idle",
+        "historyConsumer": true
+      }
+    },
+    {
+      "event": "firstUndo",
+      "actor": "ljoss",
+      "note": "The player requests Undo against the confirmed load and history head.",
+      "state": {
+        "historyFirst": "sent"
+      }
+    },
+    {
+      "event": "secondUndo",
+      "actor": "rigpa",
+      "note": "The second app sends Undo for the same head before feedback arrives.",
+      "state": {
+        "historySecond": "sent"
+      }
+    },
+    {
+      "event": "adoptFirstUndo",
+      "actor": "namchaind",
+      "note": "The renderer adopts the Undo effect. The old sample is still queued.",
+      "state": {
+        "historyFirst": "adopted",
+        "applied": 3,
+        "queued": [
+          4,
+          3
+        ]
+      }
+    },
+    {
+      "event": "confirmHistory",
+      "actor": "pedald",
+      "note": "The service reads the exact renderer outcome and moves one step from Undo to Redo.",
+      "state": {
+        "historyFirst": "applied",
+        "historyHead": 2,
+        "working": 3
+      }
+    },
+    {
+      "event": "rejectSecondUndo",
+      "actor": "pedald",
+      "note": "The late request no longer names the current history head.",
+      "state": {
+        "historySecond": "stale"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The queued audio from before Undo finishes playing.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          3
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The first output affected by Undo reaches the player.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 3
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss reads the adopted result.",
+      "state": {
+        "observed": 3
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "rigpa reads the same adopted result.",
+      "state": {
+        "observedLocal": 3
+      }
+    },
+    {
+      "event": "saveHistory",
+      "actor": "pedald",
+      "note": "The edited preset and the moved history step are committed together.",
+      "state": {
+        "saved": 3,
+        "savedUndo": 0
+      }
+    }
+  ]
+}

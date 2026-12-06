@@ -283,7 +283,8 @@ signal at the input and a do-not-disturb flag. Long jobs have quiet hours.
 
 **Agents follow the same rules.** A harness on piv or mp opens the workspace, reads `AGENTS.md` and
 holds no vault token of its own. Two agents on one repo use worktrees, as now. The lab may read vip and
-pro on a timer (Decision 4); anything else that touches vip still asks first.
+pro on a timer (Decision 4). An agent working on vip needs no further permission, and takes the
+host lock like any other job (rule 8).
 
 ## The dashboard
 
@@ -356,7 +357,7 @@ Phase 5 amends that rule in `comms`.
 ## The work, in order
 
 Sizes are relative: S a session, M a few, L many. Every phase ends in **a demo and the owner's review
-before the next one starts**, and any step that touches vip asks first.
+before the next one starts**.
 
 ### Phase 0: stop the leaks and tell the truth (S)
 

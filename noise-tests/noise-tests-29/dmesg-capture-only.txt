@@ -1,0 +1,1 @@
+[Tue Oct 13 20:03:10 2026] ieee80211 phy0: brcmf_p2p_send_action_frame: Unknown Frame: category 0xa, action 0x8

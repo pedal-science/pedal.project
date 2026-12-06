@@ -13,6 +13,8 @@
           "designator" : "M1",
           "flipped" : false,
           "id" : "A4D3E02D-BB70-507C-AD59-459C9E280817",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 32,
           "reference" : {
             "categoryID" : "module",
@@ -30,6 +32,8 @@
           "designator" : "U3",
           "flipped" : false,
           "id" : "588F62BE-8CAF-5A7B-B4B4-7F00153D708F",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 3,
           "pinNames" : [
             "OUT",
@@ -52,6 +56,8 @@
           "designator" : "C10",
           "flipped" : false,
           "id" : "9929155D-117D-5464-81FD-8F71AE7273DF",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "reference" : {
             "categoryID" : "capacitor",
@@ -69,6 +75,8 @@
           "designator" : "U4",
           "flipped" : false,
           "id" : "7A9C0ED9-E2CA-5C09-AD78-9534DD34285B",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 3,
           "pinNames" : [
             "OUT",
@@ -91,6 +99,8 @@
           "designator" : "C11",
           "flipped" : false,
           "id" : "F814F3DF-BAB0-5E4D-A1A1-96DCC611DE36",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "reference" : {
             "categoryID" : "capacitor",
@@ -108,6 +118,8 @@
           "designator" : "D2",
           "flipped" : false,
           "id" : "59F7AA41-C62B-50C1-846C-05814A67C81A",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 14,
           "pinNames" : [
             "GND",
@@ -141,6 +153,8 @@
           "designator" : "A4",
           "flipped" : false,
           "id" : "9A100871-1EFD-5E3B-8317-5B7614F068AC",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 4,
           "pinNames" : [
             "GND",
@@ -164,6 +178,8 @@
           "designator" : "A5",
           "flipped" : false,
           "id" : "F2E4E834-3528-5C15-A719-840AEF997BBE",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 3,
           "pinNames" : [
             "GND",
@@ -186,6 +202,8 @@
           "designator" : "A6",
           "flipped" : false,
           "id" : "CD82E316-9951-5F2B-950C-CC39A64AD49E",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 3,
           "pinNames" : [
             "GND",
@@ -208,6 +226,8 @@
           "designator" : "A10",
           "flipped" : false,
           "id" : "F11E4222-8676-5E7E-9D89-BEBF24E8F80B",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 4,
           "pinNames" : [
             "GND",
@@ -231,6 +251,8 @@
           "designator" : "P1",
           "flipped" : false,
           "id" : "3CA63AFB-19CD-5426-A8DD-B1651A302BC7",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "pinNames" : [
             "GND",
@@ -252,6 +274,8 @@
           "designator" : "VIN",
           "flipped" : false,
           "id" : "E10CB848-28EA-505F-BC8F-85803E1BB181",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 3,
           "pinNames" : [
             "Pi 5 V",
@@ -274,6 +298,8 @@
           "designator" : "AVDD",
           "flipped" : false,
           "id" : "510245BB-B8CC-562E-A410-3ECF330FC35E",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "pinNames" : [
             "78L33",
@@ -295,6 +321,8 @@
           "designator" : "CASE",
           "flipped" : false,
           "id" : "B46CCC08-BE55-54D6-8C7A-8A1F9D28FC1C",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "pinNames" : [
             "GND",
@@ -316,6 +344,8 @@
           "designator" : "TP LIN1",
           "flipped" : false,
           "id" : "710928FC-B85E-5AB1-8D5B-907FB4A903CB",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 1,
           "pinNames" : [
             "LIN1"
@@ -335,6 +365,8 @@
           "designator" : "TP HPL",
           "flipped" : false,
           "id" : "FC12010C-1B82-5C56-861C-E4126D8EA135",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 1,
           "pinNames" : [
             "HPL"
@@ -354,6 +386,8 @@
           "designator" : "TP HPR",
           "flipped" : false,
           "id" : "F4712606-04ED-5E42-9E28-E8CA81CF4460",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 1,
           "pinNames" : [
             "HPR"
@@ -373,6 +407,8 @@
           "designator" : "TP GND",
           "flipped" : false,
           "id" : "9743E971-8D91-58AA-8FA5-A57BC2FB90F3",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 1,
           "pinNames" : [
             "GND"
@@ -2786,6 +2822,9 @@
           "row" : 24
         }
       ],
+      "ports" : [
+
+      ],
       "rows" : 36,
       "solderedHoles" : [
         {
@@ -3122,17 +3161,21 @@
         }
       ]
     },
-    "createdAt" : 814297682.0,
+    "createdAt" : 814297682,
     "history" : {
       "cursor" : 0,
-      "entries" : []
+      "entries" : [
+
+      ]
     },
-    "modifiedAt" : 814297682.0,
+    "modifiedAt" : 817509751.267924,
     "view" : {
       "orientation" : 0,
-      "panX" : 0,
-      "panY" : 0,
-      "side" : "top"
+      "panX" : -32.60817907262693,
+      "panY" : -51.13812694291531,
+      "side" : "top",
+      "updatedAt" : 817509751.267924,
+      "zoom" : 16.452226657708326
     }
   }
 }

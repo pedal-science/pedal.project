@@ -13,6 +13,8 @@
           "designator" : "M2",
           "flipped" : false,
           "id" : "000B7A68-0687-5AA0-B779-042E1AB86C73",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 40,
           "reference" : {
             "categoryID" : "module",
@@ -23,13 +25,15 @@
         },
         {
           "anchor" : {
-            "column" : 6,
-            "row" : 4
+            "column" : 10,
+            "row" : 6
           },
           "axis" : "horizontal",
           "designator" : "D4",
           "flipped" : false,
           "id" : "2161D07A-699D-585D-BE00-A8A83B3589AD",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "reference" : {
             "categoryID" : "diode",
@@ -40,19 +44,22 @@
         },
         {
           "anchor" : {
-            "column" : 2,
-            "row" : 7
+            "column" : 7,
+            "row" : 6
           },
           "axis" : "vertical",
           "designator" : "D3",
           "flipped" : false,
           "id" : "29144A28-7659-538D-8703-C904FA476E46",
-          "legCount" : 4,
+          "isACCoupled" : true,
+          "isIlluminated" : true,
+          "legCount" : 5,
           "pinNames" : [
-            "GND",
+            "5 V",
+            "",
             "TX GP0",
             "RX GP1",
-            "5 V"
+            "GND"
           ],
           "reference" : {
             "categoryID" : "connector",
@@ -63,13 +70,15 @@
         },
         {
           "anchor" : {
-            "column" : 2,
+            "column" : 7,
             "row" : 20
           },
           "axis" : "vertical",
           "designator" : "FS",
           "flipped" : false,
           "id" : "B86DC299-1B0B-5F21-86F8-DA4BCDD7377C",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 4,
           "pinNames" : [
             "GND",
@@ -85,11 +94,37 @@
           "value" : "B4B-XH-A"
         }
       ],
-      "cutGaps" : [],
+      "cutGaps" : [
+
+      ],
       "cutHoles" : [
         {
-          "column" : 8,
+          "column" : 12,
+          "row" : 1
+        },
+        {
+          "column" : 12,
+          "row" : 2
+        },
+        {
+          "column" : 12,
+          "row" : 3
+        },
+        {
+          "column" : 12,
           "row" : 4
+        },
+        {
+          "column" : 12,
+          "row" : 5
+        },
+        {
+          "column" : 12,
+          "row" : 6
+        },
+        {
+          "column" : 12,
+          "row" : 7
         },
         {
           "column" : 12,
@@ -100,7 +135,7 @@
           "row" : 9
         },
         {
-          "column" : 5,
+          "column" : 12,
           "row" : 10
         },
         {
@@ -121,6 +156,10 @@
         },
         {
           "column" : 12,
+          "row" : 15
+        },
+        {
+          "column" : 12,
           "row" : 16
         },
         {
@@ -134,6 +173,10 @@
         {
           "column" : 12,
           "row" : 19
+        },
+        {
+          "column" : 12,
+          "row" : 20
         },
         {
           "column" : 12,
@@ -153,82 +196,26 @@
         },
         {
           "column" : 12,
+          "row" : 25
+        },
+        {
+          "column" : 12,
           "row" : 26
         },
         {
           "column" : 12,
           "row" : 27
+        },
+        {
+          "column" : 12,
+          "row" : 28
         }
       ],
       "jumpers" : [
         {
-          "id" : "FEB13D98-2508-5C7F-A3E2-44FDD7D81B6F",
+          "id" : "30AA164E-8A47-495B-8560-3AEDE900E0B1",
           "kind" : "insulated",
           "route" : [
-            {
-              "column" : 6,
-              "row" : 7
-            },
-            {
-              "column" : 6,
-              "row" : 8
-            },
-            {
-              "column" : 6,
-              "row" : 9
-            },
-            {
-              "column" : 6,
-              "row" : 10
-            }
-          ]
-        },
-        {
-          "id" : "CCBA4D12-5BDC-52FC-8FDF-2A12FD2D7EFD",
-          "kind" : "insulated",
-          "route" : [
-            {
-              "column" : 4,
-              "row" : 10
-            },
-            {
-              "column" : 4,
-              "row" : 9
-            },
-            {
-              "column" : 4,
-              "row" : 8
-            },
-            {
-              "column" : 4,
-              "row" : 7
-            },
-            {
-              "column" : 4,
-              "row" : 6
-            },
-            {
-              "column" : 4,
-              "row" : 5
-            },
-            {
-              "column" : 4,
-              "row" : 4
-            }
-          ]
-        },
-        {
-          "id" : "2F6BB4B1-1B62-5C1E-81E5-B2B27E638F1A",
-          "kind" : "insulated",
-          "route" : [
-            {
-              "column" : 18,
-              "row" : 4
-            },
-            {
-              "column" : 18,
-              "row" : 5
-            },
             {
               "column" : 18,
               "row" : 6
@@ -258,25 +245,19 @@
           "row" : 27
         }
       ],
+      "ports" : [
+        {
+          "hole" : {
+            "column" : 7,
+            "row" : 6
+          },
+          "id" : "8002F4E4-0458-400C-AEBA-4CB6F8897486",
+          "role" : "dcPositive"
+        }
+      ],
       "rows" : 29,
       "solderedHoles" : [
         {
-          "column" : 6,
-          "row" : 4
-        },
-        {
-          "column" : 10,
-          "row" : 4
-        },
-        {
-          "column" : 2,
-          "row" : 7
-        },
-        {
-          "column" : 2,
-          "row" : 8
-        },
-        {
           "column" : 9,
           "row" : 8
         },
@@ -285,20 +266,12 @@
           "row" : 8
         },
         {
-          "column" : 2,
-          "row" : 9
-        },
-        {
           "column" : 9,
           "row" : 9
         },
         {
           "column" : 16,
           "row" : 9
-        },
-        {
-          "column" : 2,
-          "row" : 10
         },
         {
           "column" : 9,
@@ -381,20 +354,12 @@
           "row" : 19
         },
         {
-          "column" : 2,
-          "row" : 20
-        },
-        {
           "column" : 9,
           "row" : 20
         },
         {
           "column" : 16,
           "row" : 20
-        },
-        {
-          "column" : 2,
-          "row" : 21
         },
         {
           "column" : 9,
@@ -405,20 +370,12 @@
           "row" : 21
         },
         {
-          "column" : 2,
-          "row" : 22
-        },
-        {
           "column" : 9,
           "row" : 22
         },
         {
           "column" : 16,
           "row" : 22
-        },
-        {
-          "column" : 2,
-          "row" : 23
         },
         {
           "column" : 9,
@@ -462,17 +419,1720 @@
         }
       ]
     },
-    "createdAt" : 814805759.0,
+    "createdAt" : 814805759,
     "history" : {
-      "cursor" : 0,
-      "entries" : []
+      "cursor" : 56,
+      "entries" : [
+        {
+          "date" : 815006580.073942,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 8,
+                  "row" : 6
+                },
+                "axis" : "horizontal",
+                "designator" : "D4",
+                "flipped" : false,
+                "id" : "2161D07A-699D-585D-BE00-A8A83B3589AD",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 2,
+                "reference" : {
+                  "categoryID" : "diode",
+                  "memberID" : "schottky"
+                },
+                "span" : 5,
+                "value" : "1N5817"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 6,
+                  "row" : 4
+                },
+                "axis" : "horizontal",
+                "designator" : "D4",
+                "flipped" : false,
+                "id" : "2161D07A-699D-585D-BE00-A8A83B3589AD",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 2,
+                "reference" : {
+                  "categoryID" : "diode",
+                  "memberID" : "schottky"
+                },
+                "span" : 5,
+                "value" : "1N5817"
+              }
+            }
+          },
+          "id" : "CD031BF9-D4B7-4E6C-914E-A4744B36A0BC"
+        },
+        {
+          "date" : 815006593.9737,
+          "edit" : {
+            "setPort" : {
+              "after" : "dcPositive",
+              "hole" : {
+                "column" : 2,
+                "row" : 7
+              }
+            }
+          },
+          "id" : "89A97999-1876-4E51-A777-CFBC95022326"
+        },
+        {
+          "date" : 815006602.141422,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 4,
+                "pinNames" : [
+                  "GND",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 2,
+                  "row" : 7
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 4,
+                "pinNames" : [
+                  "GND",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "CEB298C8-F276-40F2-BE0A-3726E6CA969C"
+        },
+        {
+          "date" : 815006605.79037,
+          "edit" : {
+            "setPort" : {
+              "before" : "dcPositive",
+              "hole" : {
+                "column" : 2,
+                "row" : 7
+              }
+            }
+          },
+          "id" : "76D93750-4F4B-421A-80F0-BC0361945A10"
+        },
+        {
+          "date" : 815006608.573536,
+          "edit" : {
+            "setPort" : {
+              "after" : "dcPositive",
+              "hole" : {
+                "column" : 7,
+                "row" : 6
+              }
+            }
+          },
+          "id" : "6E59EE4E-05DE-4D8B-97A4-D51B710822DA"
+        },
+        {
+          "date" : 815006618.724614,
+          "edit" : {
+            "removeJumper" : {
+              "_0" : {
+                "id" : "2F6BB4B1-1B62-5C1E-81E5-B2B27E638F1A",
+                "kind" : "insulated",
+                "route" : [
+                  {
+                    "column" : 18,
+                    "row" : 4
+                  },
+                  {
+                    "column" : 18,
+                    "row" : 5
+                  },
+                  {
+                    "column" : 18,
+                    "row" : 6
+                  },
+                  {
+                    "column" : 18,
+                    "row" : 7
+                  },
+                  {
+                    "column" : 18,
+                    "row" : 8
+                  },
+                  {
+                    "column" : 18,
+                    "row" : 9
+                  }
+                ]
+              },
+              "index" : 2
+            }
+          },
+          "id" : "576C4998-0CA6-4936-B623-502697593167"
+        },
+        {
+          "date" : 815006624.340763,
+          "edit" : {
+            "addJumper" : {
+              "_0" : {
+                "id" : "6701955A-0653-4A2C-943D-2BFA00B06608",
+                "kind" : "insulated",
+                "route" : [
+                  {
+                    "column" : 17,
+                    "row" : 6
+                  },
+                  {
+                    "column" : 17,
+                    "row" : 7
+                  }
+                ]
+              }
+            }
+          },
+          "id" : "7B90842E-AFFA-48C4-AC55-D3A880BDE5D4"
+        },
+        {
+          "date" : 815006635.073825,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 10,
+                "row" : 6
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "A9822D7F-52B3-4052-976D-B9A03DEE87AC"
+        },
+        {
+          "date" : 815006640.491598,
+          "edit" : {
+            "removeJumper" : {
+              "_0" : {
+                "id" : "CCBA4D12-5BDC-52FC-8FDF-2A12FD2D7EFD",
+                "kind" : "insulated",
+                "route" : [
+                  {
+                    "column" : 4,
+                    "row" : 10
+                  },
+                  {
+                    "column" : 4,
+                    "row" : 9
+                  },
+                  {
+                    "column" : 4,
+                    "row" : 8
+                  },
+                  {
+                    "column" : 4,
+                    "row" : 7
+                  },
+                  {
+                    "column" : 4,
+                    "row" : 6
+                  },
+                  {
+                    "column" : 4,
+                    "row" : 5
+                  },
+                  {
+                    "column" : 4,
+                    "row" : 4
+                  }
+                ]
+              },
+              "index" : 1
+            }
+          },
+          "id" : "93E57433-89EE-4C41-A23A-AA9AE5EE8595"
+        },
+        {
+          "date" : 815006646.643664,
+          "edit" : {
+            "setSoldered" : {
+              "hole" : {
+                "column" : 2,
+                "row" : 7
+              },
+              "isSoldered" : false
+            }
+          },
+          "id" : "47A02CEB-59BD-4D3C-9194-4272FF5268EE"
+        },
+        {
+          "date" : 815006646.643697,
+          "edit" : {
+            "setSoldered" : {
+              "hole" : {
+                "column" : 2,
+                "row" : 8
+              },
+              "isSoldered" : false
+            }
+          },
+          "id" : "ACD2731C-C688-4039-BDFC-BB6D2D3D281B"
+        },
+        {
+          "date" : 815006646.643706,
+          "edit" : {
+            "setSoldered" : {
+              "hole" : {
+                "column" : 2,
+                "row" : 9
+              },
+              "isSoldered" : false
+            }
+          },
+          "id" : "F33E074E-053E-42AC-8412-22B58C0DADC7"
+        },
+        {
+          "date" : 815006646.643715,
+          "edit" : {
+            "setSoldered" : {
+              "hole" : {
+                "column" : 2,
+                "row" : 10
+              },
+              "isSoldered" : false
+            }
+          },
+          "id" : "9C8C82F9-FACC-4B8C-87CE-DAC97CCFF057"
+        },
+        {
+          "date" : 815006647.523852,
+          "edit" : {
+            "setSoldered" : {
+              "hole" : {
+                "column" : 6,
+                "row" : 4
+              },
+              "isSoldered" : false
+            }
+          },
+          "id" : "304316F0-C862-46A0-ACE1-E244FF78EB82"
+        },
+        {
+          "date" : 815006648.556983,
+          "edit" : {
+            "setSoldered" : {
+              "hole" : {
+                "column" : 10,
+                "row" : 4
+              },
+              "isSoldered" : false
+            }
+          },
+          "id" : "98443EF6-E2DC-44B8-A0EA-E745DBF11799"
+        },
+        {
+          "date" : 815006662.65839,
+          "edit" : {
+            "addJumper" : {
+              "_0" : {
+                "id" : "5A38EBD7-D48E-4D27-BCFE-4DB4F53C85E7",
+                "kind" : "insulated",
+                "route" : [
+                  {
+                    "column" : 18,
+                    "row" : 7
+                  },
+                  {
+                    "column" : 18,
+                    "row" : 8
+                  }
+                ]
+              }
+            }
+          },
+          "id" : "78D9D1A8-6CD0-4C6C-9700-DF5011DA5A08"
+        },
+        {
+          "date" : 815006674.392008,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 7
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 4,
+                "pinNames" : [
+                  "GND",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 4,
+                "pinNames" : [
+                  "GND",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "2F8DDA2D-7632-4F08-9652-0F76E2050AA5"
+        },
+        {
+          "date" : 815006688.942018,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 7
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "GND",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 7
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 4,
+                "pinNames" : [
+                  "GND",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "B151AD85-AB48-458B-A457-969B3B8726B9"
+        },
+        {
+          "date" : 815006691.108902,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "GND",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 7
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "GND",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "E036F877-AB7D-4ABA-A65D-96C63B06FCB6"
+        },
+        {
+          "date" : 815006708.308293,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 7
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "GND",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "GND",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "4825C679-82F2-41E6-B348-7D03929B32E1"
+        },
+        {
+          "date" : 815006711.282101,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 7
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 7
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "GND",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "0C640829-A0B7-482A-8032-2ACBA7BDDD3A"
+        },
+        {
+          "date" : 815006714.396814,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 7
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 4,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 7
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "BA34EFCB-B9A6-4C7C-99CE-A0403CDDD618"
+        },
+        {
+          "date" : 815006727.258977,
+          "edit" : {
+            "removeJumper" : {
+              "_0" : {
+                "id" : "FEB13D98-2508-5C7F-A3E2-44FDD7D81B6F",
+                "kind" : "insulated",
+                "route" : [
+                  {
+                    "column" : 6,
+                    "row" : 7
+                  },
+                  {
+                    "column" : 6,
+                    "row" : 8
+                  },
+                  {
+                    "column" : 6,
+                    "row" : 9
+                  },
+                  {
+                    "column" : 6,
+                    "row" : 10
+                  }
+                ]
+              },
+              "index" : 0
+            }
+          },
+          "id" : "342E955D-ADF9-49C4-89EA-6307B7EE7F62"
+        },
+        {
+          "date" : 815006733.557921,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 5,
+                "row" : 10
+              },
+              "isCut" : false
+            }
+          },
+          "id" : "5D6A6A89-0CDD-4D3A-9E46-88F8A32981C7"
+        },
+        {
+          "date" : 815006737.191758,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 8,
+                "row" : 4
+              },
+              "isCut" : false
+            }
+          },
+          "id" : "89A6B1D3-2926-496A-A4A8-7BC748F68296"
+        },
+        {
+          "date" : 815006738.808482,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 10,
+                "row" : 6
+              },
+              "isCut" : false
+            }
+          },
+          "id" : "96A883B4-C654-4816-B052-E074D8A330C6"
+        },
+        {
+          "date" : 815006742.177557,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 10,
+                  "row" : 7
+                },
+                "axis" : "horizontal",
+                "designator" : "D4",
+                "flipped" : false,
+                "id" : "2161D07A-699D-585D-BE00-A8A83B3589AD",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 2,
+                "reference" : {
+                  "categoryID" : "diode",
+                  "memberID" : "schottky"
+                },
+                "span" : 5,
+                "value" : "1N5817"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 8,
+                  "row" : 6
+                },
+                "axis" : "horizontal",
+                "designator" : "D4",
+                "flipped" : false,
+                "id" : "2161D07A-699D-585D-BE00-A8A83B3589AD",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 2,
+                "reference" : {
+                  "categoryID" : "diode",
+                  "memberID" : "schottky"
+                },
+                "span" : 5,
+                "value" : "1N5817"
+              }
+            }
+          },
+          "id" : "BB0928E1-BDB2-4E4C-B26A-8BB98B3E62AA"
+        },
+        {
+          "date" : 815006747.842499,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 7
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 7
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 4,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "6D40AAB3-467A-4E7B-B8C6-B3EFDC37D91B"
+        },
+        {
+          "date" : 815006750.209346,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 7
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "D7260F26-8CDA-455E-9DF7-FA07A4DB7721"
+        },
+        {
+          "date" : 815006756.225779,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V",
+                  "GND"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "63D640DB-0C76-4012-9761-FA260B2B467F"
+        },
+        {
+          "date" : 815006757.881521,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "RX GP1",
+                  "",
+                  "GND"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "RX GP1",
+                  "5 V",
+                  "GND"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "0DBFACB6-9BCC-4EEE-82A2-D50D3A001F10"
+        },
+        {
+          "date" : 815006758.856278,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "",
+                  "",
+                  "GND"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "RX GP1",
+                  "",
+                  "GND"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "E4FCDFD5-0F09-4682-A9FE-4C47DFBF9202"
+        },
+        {
+          "date" : 815006759.730492,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "",
+                  "RX GP1",
+                  "GND"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "",
+                  "",
+                  "GND"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "E69EF272-A350-470A-8D89-B487A2B39BA4"
+        },
+        {
+          "date" : 815006760.640281,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "",
+                  "",
+                  "RX GP1",
+                  "GND"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "TX GP0",
+                  "",
+                  "RX GP1",
+                  "GND"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "98EE2382-0E34-4C08-9F51-A2702E0469D1"
+        },
+        {
+          "date" : 815006761.414104,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "",
+                  "TX GP0",
+                  "RX GP1",
+                  "GND"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 6
+                },
+                "axis" : "vertical",
+                "designator" : "D3",
+                "flipped" : false,
+                "id" : "29144A28-7659-538D-8703-C904FA476E46",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 5,
+                "pinNames" : [
+                  "5 V",
+                  "",
+                  "",
+                  "RX GP1",
+                  "GND"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "jstXH"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "33AA2B74-B1E2-4291-8EE9-EE57359AB005"
+        },
+        {
+          "date" : 815006767.109188,
+          "edit" : {
+            "removeJumper" : {
+              "_0" : {
+                "id" : "6701955A-0653-4A2C-943D-2BFA00B06608",
+                "kind" : "insulated",
+                "route" : [
+                  {
+                    "column" : 17,
+                    "row" : 6
+                  },
+                  {
+                    "column" : 17,
+                    "row" : 7
+                  }
+                ]
+              },
+              "index" : 0
+            }
+          },
+          "id" : "0F148BE6-3C17-4869-9ACC-70268FD8BE58"
+        },
+        {
+          "date" : 815006769.142516,
+          "edit" : {
+            "removeJumper" : {
+              "_0" : {
+                "id" : "5A38EBD7-D48E-4D27-BCFE-4DB4F53C85E7",
+                "kind" : "insulated",
+                "route" : [
+                  {
+                    "column" : 18,
+                    "row" : 7
+                  },
+                  {
+                    "column" : 18,
+                    "row" : 8
+                  }
+                ]
+              },
+              "index" : 0
+            }
+          },
+          "id" : "88CD765C-EA06-431D-B066-A93B96DD70B9"
+        },
+        {
+          "date" : 815006773.52752,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 10,
+                  "row" : 6
+                },
+                "axis" : "horizontal",
+                "designator" : "D4",
+                "flipped" : false,
+                "id" : "2161D07A-699D-585D-BE00-A8A83B3589AD",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 2,
+                "reference" : {
+                  "categoryID" : "diode",
+                  "memberID" : "schottky"
+                },
+                "span" : 5,
+                "value" : "1N5817"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 10,
+                  "row" : 7
+                },
+                "axis" : "horizontal",
+                "designator" : "D4",
+                "flipped" : false,
+                "id" : "2161D07A-699D-585D-BE00-A8A83B3589AD",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 2,
+                "reference" : {
+                  "categoryID" : "diode",
+                  "memberID" : "schottky"
+                },
+                "span" : 5,
+                "value" : "1N5817"
+              }
+            }
+          },
+          "id" : "D0A9D830-4E71-46FF-88CA-95CE724FD4F6"
+        },
+        {
+          "date" : 815006783.25862,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 12,
+                "row" : 6
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "E89428E0-C5E8-44CD-BB2A-335E12CB6BC2"
+        },
+        {
+          "date" : 815006790.309661,
+          "edit" : {
+            "addJumper" : {
+              "_0" : {
+                "id" : "30AA164E-8A47-495B-8560-3AEDE900E0B1",
+                "kind" : "insulated",
+                "route" : [
+                  {
+                    "column" : 18,
+                    "row" : 6
+                  },
+                  {
+                    "column" : 18,
+                    "row" : 7
+                  },
+                  {
+                    "column" : 18,
+                    "row" : 8
+                  },
+                  {
+                    "column" : 18,
+                    "row" : 9
+                  }
+                ]
+              }
+            }
+          },
+          "id" : "4B88C77C-E4C6-4E00-82AC-FCC395A52B54"
+        },
+        {
+          "date" : 815006796.043045,
+          "edit" : {
+            "updateComponent" : {
+              "after" : {
+                "anchor" : {
+                  "column" : 7,
+                  "row" : 20
+                },
+                "axis" : "vertical",
+                "designator" : "FS",
+                "flipped" : false,
+                "id" : "B86DC299-1B0B-5F21-86F8-DA4BCDD7377C",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 4,
+                "pinNames" : [
+                  "GND",
+                  "FS1 GP10",
+                  "FS2 GP11",
+                  "FS3 GP12"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "headerVariable"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              },
+              "before" : {
+                "anchor" : {
+                  "column" : 2,
+                  "row" : 20
+                },
+                "axis" : "vertical",
+                "designator" : "FS",
+                "flipped" : false,
+                "id" : "B86DC299-1B0B-5F21-86F8-DA4BCDD7377C",
+                "isACCoupled" : true,
+                "isIlluminated" : true,
+                "legCount" : 4,
+                "pinNames" : [
+                  "GND",
+                  "FS1 GP10",
+                  "FS2 GP11",
+                  "FS3 GP12"
+                ],
+                "reference" : {
+                  "categoryID" : "connector",
+                  "memberID" : "headerVariable"
+                },
+                "span" : 1,
+                "value" : "B4B-XH-A"
+              }
+            }
+          },
+          "id" : "05728D17-17E7-485C-8541-F67A2F4733F1"
+        },
+        {
+          "date" : 815006799.65981,
+          "edit" : {
+            "setSoldered" : {
+              "hole" : {
+                "column" : 2,
+                "row" : 20
+              },
+              "isSoldered" : false
+            }
+          },
+          "id" : "87993399-8B45-48B2-80DB-562D71998942"
+        },
+        {
+          "date" : 815006799.66003,
+          "edit" : {
+            "setSoldered" : {
+              "hole" : {
+                "column" : 2,
+                "row" : 21
+              },
+              "isSoldered" : false
+            }
+          },
+          "id" : "E9C731AA-788F-4862-88CE-AF11E7F9224F"
+        },
+        {
+          "date" : 815006799.660085,
+          "edit" : {
+            "setSoldered" : {
+              "hole" : {
+                "column" : 2,
+                "row" : 22
+              },
+              "isSoldered" : false
+            }
+          },
+          "id" : "CC87F16D-28C8-48BB-9630-FB4FF7B2B5F8"
+        },
+        {
+          "date" : 815006799.660138,
+          "edit" : {
+            "setSoldered" : {
+              "hole" : {
+                "column" : 2,
+                "row" : 23
+              },
+              "isSoldered" : false
+            }
+          },
+          "id" : "3676438F-CD60-4BEC-BBBA-270B6F6F01AB"
+        },
+        {
+          "date" : 815006941.75966,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 12,
+                "row" : 15
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "8CEC5251-1617-43A7-95FE-C4F6984AE3B6"
+        },
+        {
+          "date" : 815006942.560072,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 12,
+                "row" : 20
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "58F6A9F2-7CBF-444F-AB17-0EA09DEB818E"
+        },
+        {
+          "date" : 815006943.659983,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 12,
+                "row" : 10
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "1739DD23-13AB-47A9-AFA5-2FD43D549069"
+        },
+        {
+          "date" : 815006945.865449,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 12,
+                "row" : 7
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "BB4217D7-4CC7-4684-A9F9-A93F4C72DCF2"
+        },
+        {
+          "date" : 815006948.07671,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 12,
+                "row" : 25
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "9EE05177-38C9-4119-95FA-FDA57A55DB58"
+        },
+        {
+          "date" : 815006950.89843,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 12,
+                "row" : 28
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "48C4540B-A64F-4EC6-90AB-499F3B32BC34"
+        },
+        {
+          "date" : 815006953.271117,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 12,
+                "row" : 5
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "53449268-896D-4EF8-8629-CEF015C574F5"
+        },
+        {
+          "date" : 815006953.926628,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 12,
+                "row" : 4
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "82BF7BD6-1B39-44BA-9488-D366DE726FBB"
+        },
+        {
+          "date" : 815006954.543323,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 12,
+                "row" : 3
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "AB4B91EB-863D-4D3C-885F-BFDB05D8E28A"
+        },
+        {
+          "date" : 815006955.176588,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 12,
+                "row" : 2
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "1534B7D1-938E-4300-A430-58DD74C17B53"
+        },
+        {
+          "date" : 815006955.894325,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 12,
+                "row" : 1
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "72F88052-32AD-42A3-B85F-DCC9F12F1BBE"
+        },
+        {
+          "date" : 815006980.827763,
+          "edit" : {
+            "setCut" : {
+              "hole" : {
+                "column" : 7,
+                "row" : 22
+              },
+              "isCut" : true
+            }
+          },
+          "id" : "78194F3C-51FE-4F01-A8F2-5B418CF9007A"
+        }
+      ]
     },
-    "modifiedAt" : 814805759.0,
+    "modifiedAt" : 815006990.36987,
     "view" : {
       "orientation" : 0,
-      "panX" : 0,
-      "panY" : 0,
-      "side" : "top"
+      "panX" : -157.0401592850685,
+      "panY" : -76.87709867954254,
+      "side" : "top",
+      "updatedAt" : 815006990.36987,
+      "zoom" : 27.08499370805369
     }
   }
 }

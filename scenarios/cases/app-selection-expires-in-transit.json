@@ -1,0 +1,112 @@
+{
+  "id": "app-selection-expires-in-transit",
+  "title": "An app’s preset selection expires in transit",
+  "goal": "Keep Clean playing when a delayed app request arrives with an expired permit.",
+  "endTick": 5,
+  "leaseEnd": 2,
+  "events": [
+    "send",
+    "adoptSelection",
+    "cancelSelection",
+    "rejectLateDocument",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal",
+    "admit",
+    "finishCompile",
+    "stageDocument",
+    "lose",
+    "restore",
+    "resync"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is confirmed and playing.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "savedUndo": 0,
+        "storage": "idle",
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "observedLocal": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "The player selects Lead using the permit for the confirmed Clean load.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "lose",
+      "actor": "Wi-Fi",
+      "note": "The request is delayed and feedback stalls. The app pauses live control.",
+      "state": {
+        "link": "paused"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The queued Clean block plays as usual.",
+      "state": {
+        "tick": 1,
+        "queued": []
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The request’s original permit expires.",
+      "state": {
+        "tick": 2
+      }
+    },
+    {
+      "event": "expire",
+      "actor": "pedald",
+      "note": "When the request arrives, the pedal refuses the expired permit. Clean stays selected.",
+      "state": {
+        "request": "expired"
+      }
+    },
+    {
+      "event": "restore",
+      "actor": "Wi-Fi",
+      "note": "Transport returns. The app is still waiting for confirmed state.",
+      "state": {}
+    },
+    {
+      "event": "resync",
+      "actor": "ljoss",
+      "note": "The app confirms Clean and re-enables controls for a new deliberate action.",
+      "state": {
+        "link": "live"
+      }
+    }
+  ]
+}

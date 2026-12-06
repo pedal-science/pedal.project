@@ -114,11 +114,88 @@ class EngineClient:
         """Device state, rig and generation, block timings, health (docs/daemon.md)."""
         return self.call("engine.status")
 
+    def guarded_master_mute(self, muted, *, after=None):
+        """Confirm a master mute or restore against the receipt that set it."""
+        rig = self.call("rig.get")
+        hello = self.hello()
+        if "conditional_master_mute" not in hello.get("features", ()):
+            raise EngineError("unsupported", "this engine cannot guard a master mute restoration")
+        if after is not None and after["engine_run_id"] != hello["engine_run_id"]:
+            raise EngineError("stale_run", "the engine restarted after the measurement mute")
+        issued = self.call("rig.live.permit", if_load=rig["load_id"], if_seq=rig["seq"], ttl_ms=250)
+        if self.hello() != hello:
+            raise EngineError("outcome_unknown", "the mute connection changed during admission")
+        identity = {"engine_run_id": hello["engine_run_id"], "connection": hello["connection"],
+                    "request": self._next_id}
+        params = {"mute": muted, "live": {"permit": issued["permit"], "request": identity["request"]}}
+        if after is not None:
+            params.update(engine_run_id=after["engine_run_id"], if_mute_revision=after["mute_revision"])
+        stop = time.monotonic() + 0.35
+        try:
+            reply_id, frame = self._attempt("engine.mute", params, stop)
+            reply = self._reply(frame, reply_id)
+        except OSError:
+            self.close()
+            reply = {"status": "queued"}
+        while reply.get("status") == "queued" and time.monotonic() < stop:
+            reply = self.live_outcome(identity)
+            if reply.get("status") == "queued":
+                time.sleep(0.005)
+        if reply.get("status") != "applied":
+            state = reply.get("status", "unknown")
+            raise EngineError("outcome_unknown" if state == "queued" else state,
+                              "the renderer did not confirm the master mute")
+        return {**reply, "engine_run_id": hello["engine_run_id"]}
+
+    def output_bypass(self, on=None, *, toggle=False, **scope):
+        if on is None and not toggle and not scope:
+            return self.call("engine.output_bypass")
+        params = dict(scope)
+        if toggle:
+            params["toggle"] = True
+        elif on is not None:
+            params["on"] = on
+        # A lost receipt can leave the route queued. Observe it instead of resending.
+        deadline = time.monotonic() + min(self.timeout, 0.25)
+        try:
+            if "hold" in scope or "release" in scope:
+                self._connect(deadline)
+                if "output_bypass_hold" not in self._hello.get("features", ()):
+                    raise EngineError("unsupported", "this engine does not support momentary output bypass")
+            request_id, reply = self._attempt("engine.output_bypass", params, deadline)
+        except OSError as exc:
+            self.close()
+            raise EngineError("outcome_unknown", "could not confirm the output route request") from exc
+        return self._reply(reply, request_id)
+
+    def effect_hold(self, **scope):
+        deadline = time.monotonic() + min(self.timeout, 0.25)
+        try:
+            self._connect(deadline)
+            if "effect_bypass_hold" not in self._hello.get("features", ()):
+                raise EngineError("unsupported", "this engine does not support momentary effect bypass")
+            request_id, reply = self._attempt("rig.effect_hold", scope, deadline)
+        except OSError as exc:
+            self.close()  # a possibly queued hold is cancelled by the renderer on connection loss
+            raise EngineError("outcome_unknown", "could not confirm the effect hold request") from exc
+        return self._reply(reply, request_id)
+
     def rig_get(self):
         """The rig the engine is running, as the engine parsed and lowered it."""
         return self.call("rig.get")
 
-    def rig_load(self, rig, tag=None):
+    def playback_checkpoint(self):
+        """Read a playback document once its published changes have reached the renderer."""
+        if "rig_checkpoint" not in self.hello().get("features", []):
+            return None
+        try:
+            return self.call("rig.get", checkpoint=True)
+        except EngineError as exc:
+            if exc.code == "busy":
+                return None
+            raise
+
+    def rig_load(self, rig, tag=None, *, edit_recall=None):
         """Load a rig by name, resolved under the daemon's `rigs_root`.
 
         `lite_first` asks for P8's two-step publish: the document's **Lite** goes first — it
@@ -136,7 +213,7 @@ class EngineClient:
         happened (`lite_first`, `lite`, `full`) and `engine.status.cost.lite_first` stays true while
         the Lite is standing in — which is what `engine.lite_pending` reports.
         """
-        return self.call("rig.load", rig=rig, lite_first=True, **_tagged(tag))
+        return self._select("rig.load", edit_recall, rig=rig, lite_first=True, **_tagged(tag))
 
     def rig_cost(self, rig):
         """What a rig would cost on this device, without playing or compiling it.
@@ -181,7 +258,7 @@ class EngineClient:
             return self.call("rig.cool")
         return self.call("rig.cool", rig=rig)
 
-    def rig_switch(self, rig, fallback=True, tag=None, trigger_ns=None, trigger_source=None):
+    def rig_switch(self, rig, fallback=True, tag=None, trigger_ns=None, trigger_source=None, *, edit_recall=None):
         """Make a rig audible: a handover when it is warm, a publish when it is not.
 
         This is what a footswitch press asks for. A warm rig answers `switched` `warm` with
@@ -205,7 +282,7 @@ class EngineClient:
             params["trigger_ns"] = int(trigger_ns)
         if trigger_source:
             params["trigger_source"] = str(trigger_source)
-        return self.call("rig.switch", rig=rig, fallback=bool(fallback), lite_first=True, **params)
+        return self._select("rig.switch", edit_recall, rig=rig, fallback=bool(fallback), lite_first=True, **params)
 
     def record_mark(self, label, trigger_ns=None):
         """Record a named trace marker on namchaind while engine.record(trace=True) is running."""
@@ -214,16 +291,147 @@ class EngineClient:
             params["trigger_ns"] = int(trigger_ns)
         return self.call("engine.record", **params)
 
-    def rig_apply(self, document, tag=None, if_seq=None):
+    def rig_apply(self, document, tag=None, if_seq=None, if_load=None):
         """Publish a whole document. A stale `if_seq` is the refusal `conflict`, and nothing changes."""
-        return self.call("rig.apply", document=document, **_tagged(tag, if_seq))
+        return self.call("rig.apply", document=document, **_tagged(tag, if_seq, if_load))
 
-    def rig_patch(self, ops, chain=None, tag=None, if_seq=None):
+    def rename_playing(self, name, *, load, seq):
+        """Project a library rename onto the playing load without replacing the render plan."""
+        if "rig_rename" not in self.hello().get("features", []):
+            return None
+        params = _tagged("rename", seq, load)
+        params["name"] = name
+        try:
+            request_id, reply = self._attempt("rig.rename", params, time.monotonic() + self.timeout)
+        except OSError as exc:
+            self.close()
+            raise EngineError("outcome_unknown", "could not confirm the playing preset was renamed") from exc
+        return self._reply(reply, request_id)
+
+    def start_effect_toggle(self, element, *, load, seq, deadline_ns, remaining):
+        params = _tagged("perf:block", seq, load)
+        params["element"] = element
+        return self._start_document("rig.effect_toggle", params, load, seq, deadline_ns, remaining)
+
+    def start_tuner(self, *, on, muted, load, seq, deadline_ns, remaining):
+        params = _tagged("tuner")
+        params.update(on=on, muted=muted)
+        return self._start_document("engine.tuner", params, load, seq, deadline_ns, remaining)
+
+    def rig_activate(self, document, tag, if_load, *, edit_recall=None):
+        """Select a working preset from memory and give it a fresh load, even under the same name."""
+        if "rig_apply_activate" not in self.hello().get("features", []):
+            raise EngineError("working_load_unavailable", "the current engine cannot select an unsaved preset")
+        if not if_load:
+            raise EngineError("stale_load", "no observed load for selecting the working preset")
+        return self._select("rig.apply", edit_recall, document=document, activate=True,
+                            **_tagged(tag, None, if_load))
+
+    def start_selection(self, rig, *, load, seq, deadline_ns, remaining, tag, trigger_ns,
+                        trigger_source, document=None, edit_recall=None):
+        """Submit one timed activation. Return its identity even if its receipt is lost."""
+        params = _tagged(tag, None, load)
+        if edit_recall is not None:
+            params["edit_recall"] = edit_recall
+        if document is None:
+            method = "rig.switch"
+            params.update(rig=rig, fallback=True, lite_first=True, trigger_source=trigger_source)
+            if trigger_ns is not None:
+                params["trigger_ns"] = trigger_ns
+        else:
+            method = "rig.apply"
+            params.update(document=document, activate=True, lite_first=True)
+        return self._start_document(method, params, load, seq, deadline_ns, remaining)
+
+    def start_history(self, document, *, load, seq, deadline_ns, remaining, head, direction):
+        params = _tagged(direction, seq, load)
+        params["document"] = document
+        return self._start_document("rig.apply", params, load, seq, deadline_ns, remaining,
+                                    history={"head": head, "direction": direction})
+
+    def _start_document(self, method, params, load, seq, deadline_ns, remaining, *, history=None):
+        stop = time.monotonic() + min(remaining, 0.04)
+        scope = {"if_load": load, "if_seq": seq, "ttl_ms": max(1, min(1000, int(remaining * 1000)))}
+        try:
+            self._connect(stop)
+            permit_id, permit = self._attempt("rig.live.permit", scope, stop)
+            try:
+                permit = self._reply(permit, permit_id)["permit"]
+            except EngineError as exc:
+                if exc.code != "conflict" or history is not None:
+                    raise
+                # Expression or an edit may have advanced the revision of the same outgoing load.
+                read_id, snapshot = self._attempt("rig.get", {}, stop)
+                snapshot = self._reply(snapshot, read_id)
+                if snapshot["load_id"] != load:
+                    raise EngineError("stale_load", "the playing preset changed") from exc
+                scope["if_seq"] = snapshot["seq"]
+                permit_id, permit = self._attempt("rig.live.permit", scope, stop)
+                permit = self._reply(permit, permit_id)["permit"]
+        except OSError as exc:
+            self.close()
+            raise self._unreachable(exc) from exc
+        identity = {"engine_run_id": self._hello["engine_run_id"],
+                    "connection": self._hello["connection"], "request": self._next_id}
+        params["live"] = {"request": identity["request"], "permit": permit, "deadline_ns": deadline_ns}
+        if history is not None:
+            params["live"]["history"] = history
+        try:
+            request_id, reply = self._attempt(method, params, stop)
+            self._reply(reply, request_id)
+        except OSError:
+            self.close()
+        except EngineError as exc:
+            if exc.code != "protocol_error":
+                raise
+        return identity
+
+    def selection_outcome(self, identity, *, cancel=False):
+        return self.live_outcome(identity, method="rig.live.cancel_selection" if cancel else "rig.live.outcomes")
+
+    def live_outcome(self, identity, *, method="rig.live.outcomes"):
+        try:
+            request_id, reply = self._attempt(method, identity, time.monotonic() + 0.025)
+        except OSError as exc:
+            self.close()
+            raise self._unreachable(exc) from exc
+        return self._reply(reply, request_id)
+
+    def _select(self, method, edit_recall, **params):
+        if edit_recall is None:
+            return self.call(method, **params)
+        params["edit_recall"] = edit_recall
+        # Losing the response can leave the preset selected. Repeating the request could create a
+        # second load, so let the follower read the result rather than submitting the intent again.
+        try:
+            request_id, reply = self._attempt(method, params, time.monotonic() + self.timeout)
+        except OSError as exc:
+            self.close()
+            raise EngineError("outcome_unknown", "could not confirm which preset was selected") from exc
+        return self._reply(reply, request_id)
+
+    def rig_patch(self, ops, chain=None, tag=None, if_seq=None, if_load=None):
         """Change the running document, all or nothing (docs/transitions.md)."""
-        params = _tagged(tag, if_seq)
+        params = _tagged(tag, if_seq, if_load)
         if chain is not None:
             params["chain"] = chain
         return self.call("rig.patch", ops=ops, **params)
+
+    def physical_params(self, ops, chain, if_load):
+        """Publish mapped UART samples for one chain using local renderer priority when available."""
+        if "live_params" not in self.hello().get("features", []):
+            return self.rig_patch(ops, chain=chain, tag="perf:param", if_load=if_load)
+        for op in ops:
+            params = _tagged("perf:param", None, if_load)
+            if chain is not None:
+                params["chain"] = chain
+            params.update(ops=[op], live={"request": self._next_id, "physical": True})
+            try:
+                request_id, reply = self._attempt("rig.patch", params, time.monotonic() + self.timeout)
+            except OSError as exc:
+                # A lost receipt can leave a queued edit. Never resubmit it on another connection.
+                raise self._unreachable(exc) from exc
+            self._reply(reply, request_id)
 
     def read_frame(self, wait):
         """The next message on this connection, whichever it is: a subscriber's way of reading. A
@@ -383,12 +591,14 @@ class EngineClient:
         return left
 
 
-def _tagged(tag=None, if_seq=None):
+def _tagged(tag=None, if_seq=None, if_load=None):
     params = {}
     if tag is not None:
         params["tag"] = tag
     if if_seq is not None:
         params["if_seq"] = if_seq
+    if if_load is not None:
+        params["if_load"] = if_load
     return params
 
 

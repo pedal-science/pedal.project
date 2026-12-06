@@ -11,7 +11,7 @@
 #include <stdint.h>
 
 #define PROTO_VERSION_MAJOR 2u
-#define PROTO_VERSION_MINOR 0u
+#define PROTO_VERSION_MINOR 1u
 
 #define PROTO_SYNC0 0xA5u
 #define PROTO_SYNC1 0x5Au

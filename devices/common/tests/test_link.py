@@ -40,6 +40,9 @@ class StubSession:
     def feed(self, data):
         self.fed += data
 
+    def disconnect(self):
+        pass
+
 
 class LinkOverPty(unittest.TestCase):
     def setUp(self):

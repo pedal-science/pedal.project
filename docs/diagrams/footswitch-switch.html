@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One press: a handover, then the next rig warmed</title>
+<style>
+  :root { color-scheme: light; }
+  html, body {
+    margin: 0; padding: 0; background: #f4f2ec; color: #1b1e22;
+    font: 14px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 26px 20px 56px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+             clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .lede { margin: 14px 2px 0; color: #5b6068; max-width: 82ch; font-size: 13px; }
+  figure { margin: 0; background: #fdfdfb; border: 1px solid #e3dfd5; border-radius: 14px;
+           overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  svg { display: block; width: 100%; height: auto; }
+  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+              margin-top: 14px; padding: 11px 13px; background: #fdfdfb;
+              border: 1px solid #e3dfd5; border-radius: 12px; }
+  button { font: inherit; font-weight: 600; padding: 7px 12px; border-radius: 9px;
+           border: 1px solid #d9d3c7; background: #fff; color: #1b1e22; cursor: pointer; }
+  button:hover { border-color: #a8a196; }
+  button:active { transform: translateY(1px); }
+  button:focus-visible { outline: 2px solid #2b5c8c; outline-offset: 2px; }
+  button.primary { background: #2b5c8c; border-color: #2b5c8c; color: #fff; min-width: 88px; }
+  button.primary:hover { background: #244f78; border-color: #244f78; }
+  button.icon { font-size: 13px; padding: 7px 11px; }
+  .beat { font-size: 12px; color: #5b6068; min-width: 168px; }
+  .beat b { color: #1b1e22; font-weight: 700; }
+  #scrub { flex: 1 1 300px; min-width: 160px; accent-color: #2b5c8c; }
+  .speed { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #5b6068; }
+  select { font: inherit; font-size: 12px; padding: 5px 7px; border-radius: 8px;
+           border: 1px solid #d9d3c7; background: #fff; color: #1b1e22; }
+  .clock { font-family: Menlo, monospace; font-size: 11px; color: #8a8f97; min-width: 84px;
+           text-align: right; }
+  .hint { margin: 10px 2px 0; color: #8a8f97; font-size: 12px; }
+  kbd { font-family: Menlo, monospace; font-size: 11px; background: #fff; border: 1px solid #e3dfd5;
+        border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; color: #5b6068; }
+  @media (max-width: 640px) { .beat { min-width: 0; } .clock { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1 class="sr-only">One press: a handover, then the next rig warmed</h1>
+
+  <figure><svg id="scene" viewBox="0 0 1280 800" role="img"
+    aria-label="A footswitch press switches to a warm rig in about 9 ms, then the next rig is
+    compiled, its models loaded, and its state primed by rendering"></svg></figure>
+
+  <div class="controls">
+    <button id="play" class="primary" type="button">Pause</button>
+    <button id="prev" class="icon" type="button" title="One beat back (←)">◀ Step</button>
+    <button id="next" class="icon" type="button" title="One beat on (→)">Step ▶</button>
+    <button id="restart" class="icon" type="button" title="Back to the first press (R)">Restart</button>
+    <span class="beat" id="beat">—</span>
+    <input id="scrub" type="range" min="0" max="60" step="0.01" value="0" aria-label="Time in the loop">
+    <span class="speed"><label for="speed">speed</label>
+      <select id="speed">
+        <option value="0.5">½×</option>
+        <option value="1" selected>1×</option>
+        <option value="2">2×</option>
+      </select>
+    </span>
+    <span class="clock" id="clock">0.0 / 60.0 s</span>
+  </div>
+
+  <p class="hint"><kbd>Space</kbd> plays or pauses · <kbd>←</kbd>/<kbd>→</kbd> step one beat ·
+  <kbd>Shift</kbd> with them steps a whole cycle · <kbd>R</kbd> restarts · drag the bar to scrub.</p>
+
+  <p class="lede">Three rigs in a bank, three presses, and everything the pedal does between them:
+  the handover you hear, and the rig built behind it. This runs at 20 s a press — 60 s for the
+  three-rig loop; the first cut was 4.6 s a press and too quick to read. Times after the press are
+  slowed down so the work is visible; the 9 ms and the 50 ms budget are the real, measured numbers.</p>
+</main>
+
+<script>
+"use strict";
+
+// One cycle is one press and everything it causes. 20 s a press is 4.3x the first cut, which was
+// too fast to read; the beats below are where stepping lands.
+//
+// This page is the reference version: same scene as footswitch-switch.py (which makes the faster
+// GIF for embedding), but slower, pausable and steppable. If the drawing or the wording changes,
+// change it here first.
+const W = 1280, H = 800;
+const CYCLE = 20, CYCLES = 3, LOOP = CYCLE * CYCLES;
+
+const C = {
+  ink: "#1b1e22", muted: "#666b73", faint: "#8a8f97", rule: "#e3dfd5", bg: "#fdfdfb",
+  play: "#2b5c8c", playBg: "#eef3f9", warm: "#a2601c", warmBg: "#fbf4e9",
+  ok: "#2f6d4f", okBg: "#eef5ef", white: "#ffffff", panel: "#f7f5ef",
+};
+const SANS = "Helvetica Neue, Helvetica, Arial, sans-serif";
+const MONO = "Menlo, 'SF Mono', 'DejaVu Sans Mono', monospace";
+
+// The three rigs, in bank order. `input` is what the shared model hears in that rig — the point of
+// the picture: one file, a different signal into it, so a different state.
+const RIGS = [
+  { name: "Lead", file: "lead",
+    blocks: [["Drive", "effect"], ["Plexi", "model"], ["Cab A", "ir"]], input: "the Drive" },
+  { name: "Ambient Wash", file: "ambient-wash",
+    blocks: [["Plexi", "model"], ["Delay", "effect"], ["Reverb", "effect"]], input: "the guitar" },
+  { name: "Crunch Lead", file: "crunch-lead",
+    blocks: [["Boost", "effect"], ["Plexi", "model"], ["Cab B", "ir"]], input: "the Boost" },
+];
+
+// Fractions of a cycle where a step lands, and what to call them.
+const BEATS = [0.00, 0.06, 0.12, 0.18, 0.28, 0.334, 0.496, 0.593, 0.669, 0.82];
+const BEAT_NAMES = ["press", "handover", "the swap", "audible", "warming · read",
+                    "warming · compile", "warming · load", "warming · prepare",
+                    "warming · prime", "warm"];
+
+// ---------------------------------------------------------------- drawing helpers
+
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+const smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+const f1 = v => v.toFixed(1);
+
+function T(x, y, s, size = 11, fill = C.ink, weight = 400, anchor = "start", mono = false,
+           ls = null, opacity = null) {
+  const fam = mono ? MONO : SANS;
+  const extra = (ls !== null ? ` letter-spacing="${ls}"` : "") +
+                (opacity !== null ? ` opacity="${clamp(opacity).toFixed(3)}"` : "");
+  return `<text x="${f1(x)}" y="${f1(y)}" font-size="${size}" fill="${fill}" ` +
+         `font-weight="${weight}" text-anchor="${anchor}" font-family="${fam}"${extra}>${esc(s)}</text>`;
+}
+
+function R(x, y, w, h, rx = 8, fill = C.white, stroke = null, sw = 1, dash = null, opacity = null) {
+  const s = stroke ? ` stroke="${stroke}" stroke-width="${sw}"` : "";
+  const d = dash ? ` stroke-dasharray="${dash}"` : "";
+  const o = opacity !== null ? ` opacity="${opacity.toFixed(3)}"` : "";
+  return `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(w)}" height="${f1(h)}" rx="${rx}" fill="${fill}"${s}${d}${o}/>`;
+}
+
+function pill(x, y, w, h, label, fill, textfill, size = 9, weight = 700) {
+  return R(x, y, w, h, h / 2, fill) +
+         T(x + w / 2, y + h / 2 + size * 0.36, label, size, textfill, weight, "middle");
+}
+
+function bar(x, y, w, h, pct, color, bg = "#efece3") {
+  pct = clamp(pct);
+  let out = R(x, y, w, h, h / 2, bg);
+  if (pct > 0) out += R(x, y, Math.max(h, w * pct), h, h / 2, color);
+  return out;
+}
+
+// ---------------------------------------------------------------- time
+
+const cycleState = t => {
+  const i = Math.floor(t / CYCLE) % CYCLES;
+  return [i, (t % CYCLE) / CYCLE];
+};
+
+function stageOf(f) {
+  if (f < 0.06) return "PRESS";
+  if (f < 0.18) return "HANDOVER";
+  if (f < 0.28) return "AUDIBLE";
+  if (f < 0.82) return "WARMING";
+  return "READY";
+}
+
+function workProgress(f) {
+  const w = clamp((f - 0.28) / (0.82 - 0.28));
+  const edges = [0.10, 0.40, 0.58, 0.72, 1.01];
+  const names = ["read", "compile", "load models", "prepare IRs", "prime"];
+  for (let k = 0; k < edges.length; k++) if (w < edges[k]) return [w, k, names[k]];
+  return [w, 4, names[4]];
+}
+
+// ---------------------------------------------------------------- the chain strip
+
+const BLOCK_W = 148, BLOCK_H = 54, GAP = 26, BLOCKS_X = 380;
+const blockX = i => BLOCKS_X + i * (BLOCK_W + GAP);
+
+function strip(rig, y0, highlight = 1) {
+  const out = [T(BLOCKS_X, y0 + 13, rig.name, 13, C.ink, 700, "start", false, null, highlight)];
+  rig.blocks.forEach(([name, kind], i) => {
+    const x = blockX(i);
+    const shared = kind === "model";
+    out.push(R(x, y0 + 22, BLOCK_W, BLOCK_H, 9, shared ? "#fffaf2" : C.white,
+               shared ? C.warm : "#e0dcd2", shared ? 1.4 : 1, null, highlight));
+    if (shared) {
+      out.push(R(x - 4, y0 + 18, BLOCK_W + 8, BLOCK_H + 8, 11, "none", C.warm, 1, "3 3", highlight));
+      out.push(T(x + BLOCK_W - 8, y0 + 38, "same file", 7.5, C.warm, 700, "end", false, null, highlight));
+    }
+    out.push(T(x + 10, y0 + 46, name, 12, C.ink, 650, "start", false, null, highlight));
+    out.push(T(x + 10, y0 + 64, kind, 8.5, C.faint, 400, "start", false, null, highlight));
+    if (i < 2) {
+      out.push(`<path d="M ${f1(x + BLOCK_W + 5)} ${f1(y0 + 49)} L ${f1(x + BLOCK_W + GAP - 7)} ` +
+               `${f1(y0 + 49)}" stroke="${C.faint}" stroke-width="1.2" opacity="${highlight.toFixed(3)}"/>`);
+      out.push(`<polygon points="${f1(x + BLOCK_W + GAP - 5)},${f1(y0 + 49)} ` +
+               `${f1(x + BLOCK_W + GAP - 11)},${f1(y0 + 46)} ` +
+               `${f1(x + BLOCK_W + GAP - 11)},${f1(y0 + 52)}" fill="${C.faint}" ` +
+               `opacity="${highlight.toFixed(3)}"/>`);
+    }
+  });
+  const si = rig.blocks.findIndex(([, kind]) => kind === "model");
+  const note = rig.input === "the guitar" ? "in: the guitar — first in the chain"
+                                          : `in: ${rig.input} — not first`;
+  out.push(T(blockX(si), y0 + 96, note, 9, C.warm, 600, "start", false, null, highlight));
+  return out.join("");
+}
+
+// ---------------------------------------------------------------- one frame
+
+function frame(t) {
+  const [i, f] = cycleState(t);
+  const stage = stageOf(f);
+  const swapped = f >= 0.12;
+  let playing_i = swapped ? (i + 1) % CYCLES : i;
+  let warm_i = swapped ? i : (i + 1) % CYCLES;
+  const next_i = (i + 2) % CYCLES;
+  const playing = RIGS[playing_i];
+  const warm_before = RIGS[(i + 1) % CYCLES];
+  const last_rig = RIGS[i];
+
+  const o = [R(0, 0, W, H, 0, C.bg)];
+
+  // ---- header
+  o.push(T(28, 40, "One press: a handover, then the next rig warmed", 19, C.ink, 700));
+  const chipFill = { PRESS: "#efece3", HANDOVER: C.play, AUDIBLE: C.play, WARMING: C.warm, READY: C.warm }[stage];
+  const chipText = stage === "PRESS" ? C.muted : C.white;
+  const chipLabel = { PRESS: "press", HANDOVER: "handover", AUDIBLE: "audible", WARMING: "warming", READY: "warm" }[stage];
+  o.push(pill(1060, 22, 92, 22, chipLabel, chipFill, chipText, 9.5));
+
+  let ms = 0;
+  if (stage === "HANDOVER") ms = 9 * smooth((f - 0.06) / 0.12);
+  else if (stage !== "PRESS") ms = 9;
+  o.push(T(1252, 38, `t = ${ms.toFixed(1).padStart(4)} ms`, 11,
+           stage === "HANDOVER" || stage === "AUDIBLE" ? C.ink : C.muted, 600, "end", true));
+  o.push(T(1252, 20, "press → sound", 8.5, C.faint, 400, "end"));
+
+  // ---- the bank
+  const bankY = 64;
+  RIGS.forEach((rig, k) => {
+    const x = 28 + k * 204;
+    let fill = C.white, stroke = C.rule, ink = C.muted, badge = null;
+    if (k === playing_i) { fill = C.playBg; stroke = C.play; ink = C.play; badge = "playing"; }
+    else if (k === (swapped ? next_i : warm_i)) {
+      fill = C.warmBg; stroke = C.warm; ink = C.warm;
+      if (stage === "PRESS" || stage === "READY") badge = "next · warm";
+      else if (stage === "WARMING") badge = "next · warming";
+      else badge = "next";
+    }
+    o.push(R(x, bankY, 190, 46, 9, fill, stroke, 1.2));
+    o.push(T(x + 12, bankY + 28, rig.name, 11.5, ink, 650));
+    if (badge) o.push(T(x + 178, bankY + 29, badge, 8.5, ink, 700, "end"));
+  });
+  o.push(T(660, bankY + 18, "bank 1 · 3 rigs · the footswitches walk it in order", 9.5, C.faint));
+  o.push(T(660, bankY + 36, "direction: up — the last step — so the neighbour is the next rig above", 9.5, C.faint));
+
+  // ---- pedald
+  const px = 28, py = 132, pw = 300, ph = 480;
+  o.push(R(px, py, pw, ph, 12, C.panel));
+  o.push(T(px + 16, py + 26, "pedald", 12, C.ink, 700));
+  o.push(T(px + 16, py + 43, "the bank's owner", 9.5, C.faint));
+
+  const swOn = stage === "PRESS";
+  o.push(R(px + 16, py + 52, 62, 26, 7, swOn ? C.play : C.white, swOn ? C.play : C.rule, 1.3));
+  o.push(T(px + 47, py + 69, "FS 1", 9.5, swOn ? C.white : C.muted, 700, "middle"));
+  o.push(T(px + 88, py + 69, swOn ? "cc 81 → rig_up" : "the footswitch", 9.5,
+           swOn ? C.ink : C.faint));
+
+  // The log scrolls across the loop seam: the previous cycle's tail is still on screen when the next
+  // press arrives, so the seam is an event, not a reset.
+  const logLines = (ci, upto) => {
+    const wi = (ci + 1) % CYCLES, ni = (ci + 2) % CYCLES;
+    const entries = [
+      [0.015, "cc 81 · rig_up"],
+      [0.045, `neighbour → ${RIGS[wi].name}`],
+      [0.075, `rig.switch ${RIGS[wi].name}`],
+      [0.190, `running · ${RIGS[wi].name}`],
+      [0.290, `rig.warm ${RIGS[ni].name}`],
+      [0.669, "warm set: displaced the last rig"],
+      [0.840, "warm · behind 0 blocks"],
+    ];
+    return entries.filter(([at]) => at <= upto).map(([, text]) => text);
+  };
+  let log = (f < 0.84 ? logLines((i - 1 + CYCLES) % CYCLES, 1) : []).concat(logLines(i, f));
+  if (!log.length) log = logLines((i - 1 + CYCLES) % CYCLES, 1);
+  log = log.slice(-7);
+  log.forEach((line, n) => {
+    const fresh = n === log.length - 1 && f >= 0.015;
+    o.push(T(px + 16, py + 96 + n * 19, line, 9.5, fresh ? C.ink : C.muted,
+             fresh ? 500 : 400, "start", true));
+  });
+  o.push(T(px + 16, py + ph - 44, "One press is one step;", 9.5, C.muted));
+  o.push(T(px + 16, py + ph - 30, "the engine is told which rig,", 9.5, C.muted));
+  o.push(T(px + 16, py + ph - 16, "never how to build it.", 9.5, C.muted));
+
+  // ---- namchaind
+  const nx = 344, ny = 132, nw = 556, nh = 480;
+  o.push(R(nx, ny, nw, nh, 12, C.panel));
+  o.push(T(nx + 16, ny + 26, "namchaind", 12, C.ink, 700));
+  o.push(T(nx + 16, ny + 43, "one document per thread · one warm core", 9.5, C.faint));
+
+  const A = [nx + 14, ny + 54, nw - 28, 190];
+  const Bc = [nx + 14, ny + 252, nw - 28, 190];
+  [[A, "ACTIVE", "core 3", C.play, C.playBg], [Bc, "WARM", "core 1", C.warm, C.warmBg]]
+    .forEach(([box, who, core, colour, bg]) => {
+      o.push(R(box[0], box[1], box[2], box[3], 10, bg));
+      o.push(T(box[0] + 14, box[1] + 20, who, 9, colour, 800, "start", false, 1.2));
+      o.push(T(box[0] + 66, box[1] + 20, "· " + core, 9, C.faint));
+    });
+
+  const rightA = A[0] + A[2] - 14, rightB = Bc[0] + Bc[2] - 14;
+
+  // active lane status
+  if (stage === "HANDOVER") {
+    o.push(T(rightA, A[1] + 20, swapped ? "the fade is closing" : "handover: 3 blocks + 5 ms fade",
+             9, C.play, 600, "end"));
+    o.push(T(A[0] + 14, A[1] + 176, swapped
+      ? "the device thread has it: no parse, no load, no allocation"
+      : "still the outgoing document — nothing is compiled", 9, C.faint));
+  } else if (stage === "AUDIBLE") {
+    o.push(T(rightA, A[1] + 20, `audible at ${ms.toFixed(0)} ms · budget 50 ms`, 9, C.play, 600, "end"));
+    o.push(T(A[0] + 14, A[1] + 176,
+             `sound on ${playing.name} — the handover swapped the two documents`, 9, C.faint));
+  } else if (stage === "WARMING") {
+    o.push(T(rightA, A[1] + 20, "cost 0.41 (+ the warm rig's share)", 9, C.play, 600, "end"));
+    o.push(T(A[0] + 14, A[1] + 176,
+             "unchanged by the warming: it is another core's work", 9, C.faint));
+  } else {
+    o.push(T(rightA, A[1] + 20, "cost 0.41 · headroom 0.80", 9, C.play, 600, "end"));
+    o.push(T(A[0] + 14, A[1] + 176,
+             "compiled, its models loaded, rendering what you hear", 9, C.faint));
+  }
+
+  // the documents themselves
+  o.push(strip(playing, A[1] + 38));
+
+  if (stage === "PRESS") {
+    o.push(strip(RIGS[warm_i], Bc[1] + 38));
+    o.push(T(rightB, Bc[1] + 20, "behind 0 blocks", 9, C.warm, 600, "end"));
+    o.push(T(Bc[0] + 14, Bc[1] + 176,
+             "rendering the same input, ready for the next press", 9, C.faint));
+  } else if (stage === "HANDOVER") {
+    o.push(strip(RIGS[warm_i], Bc[1] + 38));
+    o.push(T(rightB, Bc[1] + 20, swapped ? "now the warm document" : "the rig taking over",
+             9, C.warm, 600, "end"));
+    o.push(T(Bc[0] + 14, Bc[1] + 176, swapped
+      ? `${last_rig.name} is warm again — the rig the press left`
+      : "handing its document to the device thread", 9, C.faint));
+    if (swapped) {
+      const flash = 1 - clamp((f - 0.12) / 0.006);
+      if (flash > 0) {
+        o.push(R(A[0], A[1], A[2], A[3], 10, C.white, null, 1, null, 0.4 * flash));
+        o.push(R(Bc[0], Bc[1], Bc[2], Bc[3], 10, C.white, null, 1, null, 0.4 * flash));
+      }
+    }
+  } else if (stage === "AUDIBLE") {
+    o.push(T(rightB, Bc[1] + 20, "behind 1 block", 9, C.warm, 600, "end"));
+    o.push(strip(last_rig, Bc[1] + 38, 0.9));
+    o.push(T(Bc[0] + 14, Bc[1] + 176,
+             "warm, and about to be displaced by the new neighbour", 9, C.faint));
+  } else if (stage === "WARMING") {
+    const [w, phase] = workProgress(f);
+    const target = RIGS[next_i];
+    const primed = phase >= 4;
+    o.push(T(rightB, Bc[1] + 20, `${String(Math.round(w * 100)).padStart(3)} %`, 10, C.warm, 700,
+             "end", true));
+    if (primed) {
+      o.push(strip(target, Bc[1] + 38));
+      const sweep = (w - 0.72) / 0.28;
+      const hx = BLOCKS_X + clamp(sweep) * (3 * BLOCK_W + 2 * GAP);
+      o.push(`<rect x="${f1(hx - 26)}" y="${f1(Bc[1] + 56)}" width="52" height="${BLOCK_H + 10}" ` +
+             `rx="8" fill="${C.warm}" opacity="0.12"/>`);
+      o.push(T(Bc[0] + 14, Bc[1] + 150,
+               "priming: rendering the live input, so the state is this rig’s own", 9, C.warm));
+    } else {
+      o.push(T(Bc[0] + 14, Bc[1] + 44, `building ${target.name}`, 13, C.ink, 700));
+      const phases = ["read", "compile", "load models", "prepare IRs", "prime"];
+      phases.forEach((name, k) => {
+        const on = k <= phase, now = k === phase;
+        const fill = now ? C.warm : (on ? C.okBg : C.white);
+        const ink = now ? C.white : (on ? C.ok : C.faint);
+        o.push(pill(Bc[0] + 14 + k * 100, Bc[1] + 58, 92, 18, name, fill, ink, 8.2, 700));
+      });
+      o.push(bar(Bc[0] + 14, Bc[1] + 86, Bc[2] - 28, 10, w, C.warm));
+      const lines = [
+        `reading rigs/${target.file}.json`,
+        "compiling: the graph, its macros and its buffers",
+        "loading Plexi — a second instance of the same file",
+        "preparing Cab B: the IR's taps",
+      ];
+      o.push(T(Bc[0] + 14, Bc[1] + 116, lines[phase], 9.5, C.ink, 500));
+      if (phase >= 2) {
+        o.push(T(Bc[0] + 14, Bc[1] + 134,
+                 "the audible Plexi keeps playing: two instances, two states", 9, C.warm));
+      }
+    }
+    o.push(T(Bc[0] + 14, Bc[1] + 176, primed
+      ? `installed · ${last_rig.name} has left the warm set`
+      : `${last_rig.name} is still warm — it leaves when the new one is installed`, 9, C.faint));
+  } else {
+    o.push(T(rightB, Bc[1] + 20, "warm · behind 0 blocks", 9, C.warm, 600, "end"));
+    o.push(strip(RIGS[next_i], Bc[1] + 38));
+    o.push(T(Bc[0] + 14, Bc[1] + 176,
+             "the next press is another handover; without this it would be a cold load", 9, C.faint));
+  }
+
+  // ---- what is happening
+  const ex = 916, ey = 132, ew = 336, eh = 480;
+  o.push(R(ex, ey, ew, eh, 12, C.panel));
+  o.push(T(ex + 16, ey + 26, "what is happening", 12, C.ink, 700));
+  const copy = {
+    PRESS: ["The Pico sends cc 81. pedald's map turns it", "into rig_up, and the rig one press away is",
+            "Ambient Wash.", "", "Nothing is built: it is already warm."],
+    HANDOVER: ["The engine hands the warm document to the", "device thread: a block or two of setup, then",
+               "a 5 ms fade between two documents that are", "both already correct.", "",
+               "No parse, no load, no allocation."],
+    AUDIBLE: ["Sound on the new rig, 9 ms after the press,", "against a 50 ms budget.", "",
+              "The rig you left is warm now: the switch", "swapped which thread owns which document."],
+    WARMING: ["The next rig is built ahead of time: parsed,", "compiled, its models loaded — the Plexi is",
+              "read again, a second instance — its IRs", "prepared, then it renders the live input.", "",
+              "This is the work a switch does not do."],
+    READY: ["Two documents are ready: the one you hear and", "the next one, rendering beside it on the warm",
+            "core. Both hear the same input; each has its", "own models.", "",
+            "The Plexi is the same file in both — and in", "both it sits somewhere else in the chain."],
+  }[stage];
+  copy.forEach((line, n) => o.push(T(ex + 16, ey + 56 + n * 18, line, 9.5, C.muted)));
+
+  // ---- timelines
+  const ty = 632;
+  o.push(T(28, ty + 12, "press → audible", 10, C.ink, 700));
+  o.push(T(28, ty + 27, "D10's budget: 50 ms", 9, C.faint));
+  o.push(bar(150, ty + 4, 420, 14, ms / 50, C.play));
+  [[0, "0"], [9, "9"], [50, "50 ms"]].forEach(([xms, label]) => {
+    const x = 150 + 420 * xms / 50;
+    o.push(`<path d="M ${f1(x)} ${f1(ty + 2)} L ${f1(x)} ${f1(ty + 20)}" stroke="${C.faint}" ` +
+           `stroke-width="0.8" opacity="0.6"/>`);
+    o.push(T(x, ty + 34, label, 8, C.faint, 400, "middle"));
+  });
+  o.push(T(150, ty + 50, "measured on vip: 3 handover blocks (4 ms) + the 5 ms fade", 8.5, C.faint));
+
+  let wbar, wnote;
+  if (stage === "PRESS") { wbar = 1; wnote = "the neighbour is warm: the next press is a handover"; }
+  else if (stage === "HANDOVER") {
+    wbar = swapped ? 1 - smooth((f - 0.12) / 0.06) : 1;
+    wnote = swapped ? "the rig you left is warm; the new neighbour is not — yet"
+                    : "the neighbour is warm: the next press is a handover";
+  } else if (stage === "AUDIBLE") {
+    wbar = 0; wnote = "the rig you left is warm; the new neighbour is not — yet";
+  } else if (stage === "WARMING") {
+    wbar = workProgress(f)[0];
+    wnote = "a press before it finishes is a cold switch: a load and a crossfade";
+  } else { wbar = 1; wnote = "warm — the next press is another handover"; }
+  o.push(T(660, ty + 12, "warming", 10, C.ink, 700));
+  o.push(T(660, ty + 27, "after the switch; off the critical path", 9, C.faint));
+  o.push(bar(790, ty + 4, 462, 14, wbar, C.warm));
+  [0.10, 0.40, 0.58, 0.72].forEach(p => {
+    const x = 790 + 462 * p;
+    o.push(`<path d="M ${f1(x)} ${f1(ty + 2)} L ${f1(x)} ${f1(ty + 20)}" stroke="${C.rule}" ` +
+           `stroke-width="1"/>`);
+  });
+  o.push(T(790, ty + 50, wnote, 8.5, C.faint));
+
+  // ---- footer
+  const fy = 706;
+  o.push(`<line x1="28" y1="${fy}" x2="1252" y2="${fy}" stroke="${C.rule}" stroke-width="1"/>`);
+  o.push(T(28, fy + 20, "Plexi is one file in all three rigs. Every document builds its own instance " +
+           "of it: a NAM model carries state, and the state belongs to the signal it heard.", 9.5, C.muted));
+  o.push(T(28, fy + 38, "In Ambient Wash the Plexi is first, so it hears the guitar. In Lead and " +
+           "Crunch Lead it follows a Drive or a Boost — the same weights, a different input, a " +
+           "different state.", 9.5, C.muted));
+  o.push(T(28, fy + 56, "That is why the new instance is primed by rendering rather than copied " +
+           "across: first in both chains it would hear the guitar either way, and the state would be " +
+           "the same.", 9.5, C.faint));
+
+  return o.join("");
+}
+
+// ---------------------------------------------------------------- the player
+
+const svg = document.getElementById("scene");
+const playBtn = document.getElementById("play");
+const prevBtn = document.getElementById("prev");
+const nextBtn = document.getElementById("next");
+const restartBtn = document.getElementById("restart");
+const scrub = document.getElementById("scrub");
+const speedSel = document.getElementById("speed");
+const beatLabel = document.getElementById("beat");
+const clock = document.getElementById("clock");
+
+scrub.max = String(LOOP);
+const params = new URLSearchParams(location.search);
+let time = clamp(parseFloat(params.get("t") || "0") || 0, 0, LOOP - 0.001);
+let playing = params.get("play") !== "0" &&
+              !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let speed = 1;
+
+function beatIndexAt(t) {
+  const [i, f] = cycleState(t);
+  let k = 0;
+  for (let n = 0; n < BEATS.length; n++) if (f >= BEATS[n] - 1e-9) k = n;
+  return [i, k];
+}
+
+function draw() {
+  svg.innerHTML = frame(time);
+  const [i, k] = beatIndexAt(time);
+  beatLabel.innerHTML = `<b>${BEAT_NAMES[k]}</b> · cycle ${i + 1} of ${CYCLES}`;
+  scrub.value = String(time);
+  clock.textContent = `${time.toFixed(1)} / ${LOOP.toFixed(1)} s`;
+  playBtn.textContent = playing ? "Pause" : "Play";
+}
+
+function setPlaying(on) { playing = on; draw(); }
+
+function step(delta, wholeCycle) {
+  setPlaying(false);
+  const [i, k] = beatIndexAt(time);
+  let target;
+  if (wholeCycle) {
+    target = time + (delta > 0 ? CYCLE : -CYCLE);
+  } else if (delta > 0) {
+    if (k < BEATS.length - 1) target = i * CYCLE + BEATS[k + 1] * CYCLE;
+    else target = (i + 1) * CYCLE;
+  } else {
+    if (time - i * CYCLE > BEATS[k] * CYCLE + 0.02) target = i * CYCLE + BEATS[k] * CYCLE;
+    else if (k > 0) target = i * CYCLE + BEATS[k - 1] * CYCLE;
+    else target = (i - 1) * CYCLE + BEATS[BEATS.length - 1] * CYCLE;
+  }
+  if (target < 0) target += LOOP;
+  time = ((target % LOOP) + LOOP) % LOOP;
+  draw();
+}
+
+playBtn.addEventListener("click", () => setPlaying(!playing));
+prevBtn.addEventListener("click", () => step(-1, false));
+nextBtn.addEventListener("click", () => step(1, false));
+restartBtn.addEventListener("click", () => { setPlaying(false); time = 0; draw(); });
+scrub.addEventListener("input", () => { setPlaying(false); time = parseFloat(scrub.value); draw(); });
+speedSel.addEventListener("change", () => { speed = parseFloat(speedSel.value); });
+
+document.addEventListener("keydown", e => {
+  if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) return;
+  if (e.code === "Space") { e.preventDefault(); setPlaying(!playing); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); step(1, e.shiftKey); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); step(-1, e.shiftKey); }
+  else if (e.key === "r" || e.key === "R") { setPlaying(false); time = 0; draw(); }
+});
+
+let last = performance.now(), lastDraw = 0;
+function tick(now) {
+  const dt = Math.min(0.25, (now - last) / 1000);
+  last = now;
+  if (playing) {
+    time = (time + dt * speed) % LOOP;
+    if (now - lastDraw > 45) { lastDraw = now; draw(); }
+  }
+  requestAnimationFrame(tick);
+}
+
+draw();
+requestAnimationFrame(tick);
+</script>
+</html>

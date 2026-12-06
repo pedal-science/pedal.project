@@ -1,0 +1,91 @@
+{
+  "job": {
+    "id": "cd0cc3-4",
+    "kind": "capture",
+    "params": {
+      "seconds": 20,
+      "skip_seconds": 2,
+      "channel": 0,
+      "note": "Right output noise: The same, at the right output (the last session only measured the left)"
+    }
+  },
+  "result": {
+    "file": "bench-results/benchtest/2026-10-12/174051-capture-right-output-noise-the-same-at-the-right.wav",
+    "channel": 0,
+    "skip_seconds": 2.0,
+    "sample_rate": 48000,
+    "samples": 864000,
+    "seconds": 18.0,
+    "bin_hz": 0.7324,
+    "full_scale_v": 1.0,
+    "dc_offset": 7.094194491704305e-09,
+    "dc_offset_uv": 0.01,
+    "rms_dbfs": -97.86,
+    "rms_uv": 12.79,
+    "rms_dbfs_a": -98.22,
+    "rms_a_uv": 12.27,
+    "peak_dbfs": -84.44,
+    "lines_low": [
+      {
+        "hz": 90.09,
+        "dbfs": -132.43
+      },
+      {
+        "hz": 180.18,
+        "dbfs": -132.99
+      },
+      {
+        "hz": 749.27,
+        "dbfs": -115.4
+      },
+      {
+        "hz": 750.0,
+        "dbfs": -110.39
+      },
+      {
+        "hz": 750.73,
+        "dbfs": -117.47
+      }
+    ],
+    "lines_high": [
+      {
+        "hz": 1499.27,
+        "dbfs": -112.87
+      },
+      {
+        "hz": 1500.0,
+        "dbfs": -108.88
+      },
+      {
+        "hz": 2249.27,
+        "dbfs": -111.68
+      },
+      {
+        "hz": 2250.0,
+        "dbfs": -108.65
+      },
+      {
+        "hz": 9999.02,
+        "dbfs": -112.4
+      }
+    ],
+    "mains": [
+      {
+        "nominal_hz": 50.0,
+        "hz": 49.8,
+        "dbfs": -134.86
+      },
+      {
+        "nominal_hz": 100.0,
+        "hz": 99.61,
+        "dbfs": -142.71
+      },
+      {
+        "nominal_hz": 150.0,
+        "hz": 150.15,
+        "dbfs": -149.11
+      }
+    ],
+    "device": "SSL 2+ Mk II"
+  }
+}

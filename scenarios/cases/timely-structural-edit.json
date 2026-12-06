@@ -1,0 +1,138 @@
+{
+  "id": "timely-structural-edit",
+  "title": "A prepared graph reaches the renderer on time",
+  "goal": "Install the requested boost at a render boundary and show it in both views after adoption.",
+  "endTick": 6,
+  "leaseEnd": 5,
+  "events": [
+    "send",
+    "admit",
+    "finishCompile",
+    "stageDocument",
+    "rejectLateDocument",
+    "adopt",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean starts with the current graph and gain 4.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "The player adds a boost to the current rig revision.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The engine starts preparation on a worker. The running graph still owns the output.",
+      "state": {
+        "request": "admitted",
+        "preparation": "compiling"
+      }
+    },
+    {
+      "event": "finishCompile",
+      "actor": "namchaind",
+      "note": "The worker finishes building the candidate.",
+      "state": {
+        "preparation": "ready"
+      }
+    },
+    {
+      "event": "stageDocument",
+      "actor": "namchaind",
+      "note": "The control loop checks the load, revision and permit before offering the plan.",
+      "state": {
+        "preparation": "staged"
+      }
+    },
+    {
+      "event": "adopt",
+      "actor": "namchaind",
+      "note": "The renderer checks the remaining playback time and installs the plans together.",
+      "state": {
+        "request": "applied",
+        "preparation": "installed",
+        "applied": 6,
+        "working": 6,
+        "queued": [
+          4,
+          6
+        ]
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss sees the confirmed graph after adoption.",
+      "state": {
+        "observed": 6
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The pedal display confirms the same graph.",
+      "state": {
+        "observedLocal": 6
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The block from the previous graph plays first.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          6
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The first affected block reaches playback.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 6
+      }
+    }
+  ]
+}

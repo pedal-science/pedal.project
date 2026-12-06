@@ -2,7 +2,10 @@
 
 import json
 import os
+import threading
+import time
 import unittest
+from unittest.mock import patch
 
 from pedald.engine import EngineError
 from test_uploads import Service
@@ -68,9 +71,20 @@ class AutosaveOff(Rigs):
 class AutosaveOn(Rigs):
     autosave = True
 
+    def wait_for_save(self, name="Clean"):
+        until = time.monotonic() + 3
+        while time.monotonic() < until:
+            self.service.on_loop(lambda: None)
+            if self.service.preset_writer.pending(name)[0] is None:
+                self.service.on_loop(lambda: None)
+                return
+            time.sleep(0.01)
+        self.fail(f"pending save for {name}")
+
     def test_an_edit_is_written_with_its_history(self):
         self.edit(-12.0, 3)
         self.service.on_loop(self.service.save_now)
+        self.wait_for_save()
         self.assertEqual(self.filed(), -12.0)
         self.assertTrue(os.path.exists(os.path.join(self.service.cfg.state_root, "history", "Clean.json")))
 
@@ -79,6 +93,7 @@ class AutosaveOn(Rigs):
         self.service.publish = lambda kind, data: got.append(kind)
         self.edit(-12.0, 3)
         self.service.on_loop(self.service.save_now)
+        self.wait_for_save()
         self.assertIn("saved", got)
 
     def test_nothing_to_write_is_no_write(self):
@@ -89,8 +104,64 @@ class AutosaveOn(Rigs):
     def test_a_rig_going_saves_its_edit_first(self):
         self.edit(-12.0, 3)
         self.feed(("frame", self.replaced(rig("Lead", -3.0), 4, "switch", "pedald", "load:footswitch")))
+        self.wait_for_save()
         self.assertEqual(self.filed(), -12.0)
         self.assertEqual(self.filed("Lead"), -3.0)
+
+    def test_storage_failure_retries_without_blocking_the_control_loop(self):
+        # The runtime path for the interrupted-preset-save scenario.
+        failed, release = threading.Event(), threading.Event()
+        write = self.service.library._write_history
+
+        def fail_once(*args):
+            if not failed.is_set():
+                failed.set()
+                release.wait(3)
+                raise OSError("injected history write failure")
+            return write(*args)
+
+        published = []
+        self.service.publish = lambda kind, data: published.append((kind, data))
+        with patch.object(self.service.library, "_write_history", side_effect=fail_once):
+            self.edit(-12.0, 3)
+            self.service.on_loop(self.service.save_now)
+            try:
+                self.assertTrue(failed.wait(2))
+                self.assertTrue(self.ask_ok("GET", "/running")["save_pending"])
+                self.assertFalse(any(kind == "saved" for kind, _ in published))
+            finally:
+                release.set()
+            self.wait_for_save()
+        outcomes = [(kind, data["seq"]) for kind, data in published if kind in ("saved", "save_failed")]
+        self.assertEqual(outcomes, [("save_failed", 3), ("saved", 3)])
+        self.assertFalse(self.ask_ok("GET", "/running")["save_pending"])
+        self.assertEqual(self.filed(), -12.0)
+
+    def test_completion_of_an_older_write_does_not_acknowledge_a_newer_edit(self):
+        started, release = threading.Event(), threading.Event()
+        commit = self.service.library.commit_preset
+
+        def hold_first(*args):
+            if not started.is_set():
+                started.set()
+                release.wait(3)
+            return commit(*args)
+
+        saved = []
+        self.service.publish = lambda kind, data: saved.append(data["seq"]) if kind == "saved" else None
+        with patch.object(self.service.library, "commit_preset", side_effect=hold_first):
+            self.edit(-12.0, 3)
+            self.service.on_loop(self.service.save_now)
+            try:
+                self.assertTrue(started.wait(2))
+                self.edit(-18.0, 4)
+                self.service.on_loop(self.service.save_now)
+                self.assertTrue(self.ask_ok("GET", "/running")["save_pending"])
+            finally:
+                release.set()
+            self.wait_for_save()
+        self.assertEqual(saved, [4])
+        self.assertEqual(self.filed(), -18.0)
 
     def test_a_stale_undo_is_409(self):
         self.edit(-12.0, 3)

@@ -1,0 +1,94 @@
+{
+  "id": "interrupted-preset-save",
+  "title": "A preset write is interrupted",
+  "goal": "Keep playing while the pedal retries a preset and undo save.",
+  "endTick": 6,
+  "leaseEnd": 3,
+  "events": [
+    "send", "admit", "adopt", "expire", "observe", "observeLocal", "tick",
+    "beginSave", "projectPreset", "interruptSave", "recoverSave", "projectHistory", "finishSave"
+  ],
+  "steps": [
+    {
+      "event": "init", "actor": "Player",
+      "note": "Clean starts at gain 4 with a matching saved preset and empty undo history.",
+      "state": {
+        "tick": 0, "queued": [4], "audible": 4, "applied": 4, "working": 4,
+        "saved": 4, "savedUndo": 0, "storage": "idle", "checkpoint": 0,
+        "dry": false, "localDry": false, "observedDry": false, "effectBypass": false,
+        "observed": 4, "observedLocal": 4, "link": "live", "request": "idle",
+        "physical": "idle", "load": 1, "rig": "Clean", "observedRig": "Clean", "localRig": "Clean"
+      }
+    },
+    {
+      "event": "send", "actor": "ljoss",
+      "note": "The player asks for gain 6 with a fresh permit.",
+      "state": {"request": "sent"}
+    },
+    {
+      "event": "admit", "actor": "namchaind",
+      "note": "The engine validates the target load and stages the edit.",
+      "state": {"request": "admitted"}
+    },
+    {
+      "event": "adopt", "actor": "namchaind",
+      "note": "The renderer adopts gain 6. The working preset gains one undo step.",
+      "state": {"request": "applied", "applied": 6, "working": 6, "queued": [4, 6]}
+    },
+    {
+      "event": "observeLocal", "actor": "rigpa",
+      "note": "The panel learns the applied value.",
+      "state": {"observedLocal": 6}
+    },
+    {
+      "event": "observe", "actor": "ljoss",
+      "note": "ljoss confirms the edit on the pedal. The save is still pending.",
+      "state": {"observed": 6}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "Already queued gain-4 audio still reaches playback.",
+      "state": {"tick": 1, "queued": [6]}
+    },
+    {
+      "event": "beginSave", "actor": "pedald",
+      "note": "The storage worker makes a recovery record containing gain 6 and its undo step.",
+      "state": {"storage": "journal"}
+    },
+    {
+      "event": "projectPreset", "actor": "pedald",
+      "note": "The preset file reaches storage. The undo file still needs to be written.",
+      "state": {"storage": "preset"}
+    },
+    {
+      "event": "interruptSave", "actor": "pedald",
+      "note": "The undo write fails. The prior save remains the latest acknowledged pair.",
+      "state": {"storage": "interrupted"}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "Gain 6 reaches playback while the save is awaiting a retry.",
+      "state": {"tick": 2, "queued": [], "audible": 6}
+    },
+    {
+      "event": "recoverSave", "actor": "pedald",
+      "note": "The worker retries using the recovery record, which contains both matching files.",
+      "state": {"storage": "journal"}
+    },
+    {
+      "event": "projectPreset", "actor": "pedald",
+      "note": "Replaying the same preset file is safe.",
+      "state": {"storage": "preset"}
+    },
+    {
+      "event": "projectHistory", "actor": "pedald",
+      "note": "The matching undo step reaches storage.",
+      "state": {"storage": "history"}
+    },
+    {
+      "event": "finishSave", "actor": "pedald",
+      "note": "The worker can now acknowledge the preset and undo revision as saved.",
+      "state": {"storage": "idle", "saved": 6, "savedUndo": 1}
+    }
+  ]
+}

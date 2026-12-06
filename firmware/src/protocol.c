@@ -22,6 +22,7 @@ static uint32_t last_rx_ms;
 static uint32_t last_tx_ms;
 static uint32_t next_hello_ms;
 static bool session_up;
+static uint64_t input_nonce;
 static uint16_t heartbeat_ms = 250;
 static uint8_t ping_nonce;
 
@@ -37,6 +38,7 @@ static struct {
     uint8_t b;
     uint8_t source;
     uint16_t edge_age_us;
+    uint32_t received_ms;
     uint8_t tries;
     uint32_t due_ms;
 } ev;
@@ -50,6 +52,7 @@ struct queued {
     uint8_t b;
     uint8_t source;
     uint16_t edge_age_us;
+    uint32_t received_ms;
 };
 static struct queued queue[QUEUE_MAX];
 static unsigned queue_head;
@@ -120,27 +123,28 @@ static void send_error(uint8_t code, const char *text) {
 }
 
 static void send_event(void) {
-    if (ev.edge_age_us > 0) {
-        uint8_t payload[7] = {
-            ev.seq, ev.source, ev.kind, ev.a, ev.b,
-            (uint8_t)(ev.edge_age_us & 0xFFu),
-            (uint8_t)(ev.edge_age_us >> 8),
-        };
-        send_frame(PROTO_MSG_EVENT, payload, sizeof(payload));
-    } else {
-        uint8_t payload[5] = {ev.seq, ev.source, ev.kind, ev.a, ev.b};
-        send_frame(PROTO_MSG_EVENT, payload, sizeof(payload));
+    uint64_t elapsed_us = (uint64_t)(now_ms - ev.received_ms) * 1000u + ev.edge_age_us;
+    uint32_t age = elapsed_us > UINT32_MAX ? UINT32_MAX : (uint32_t)elapsed_us;
+    uint16_t legacy = age > UINT16_MAX ? UINT16_MAX : (uint16_t)age;
+    uint8_t payload[19] = {ev.seq, ev.source, ev.kind, ev.a, ev.b,
+                           (uint8_t)legacy, (uint8_t)(legacy >> 8),
+                           (uint8_t)age, (uint8_t)(age >> 8), (uint8_t)(age >> 16), (uint8_t)(age >> 24)};
+    for (unsigned i = 0; i < 8u; i++) {
+        payload[11u + i] = (uint8_t)(input_nonce >> (8u * i));
     }
+    send_frame(PROTO_MSG_EVENT, payload, input_nonce != 0 ? 19u : age > UINT16_MAX ? 11u : age > 0 ? 7u : 5u);
 }
 
 // Puts an event in flight now. Its seq is taken here, so seqs go out in the order they are sent.
-static void start_event(uint8_t kind, uint8_t a, uint8_t b, uint8_t source, uint16_t edge_age_us) {
+static void start_event(uint8_t kind, uint8_t a, uint8_t b, uint8_t source, uint16_t edge_age_us,
+                        uint32_t received_ms) {
     ev.seq = next_seq++;
     ev.kind = kind;
     ev.a = a;
     ev.b = b;
     ev.source = source;
     ev.edge_age_us = edge_age_us;
+    ev.received_ms = received_ms;
     ev.tries = 0;
     ev.due_ms = now_ms + RETRY_EVERY_MS;
     ev.pending = true;
@@ -157,7 +161,7 @@ static void start_next(void) {
     struct queued q = queue[queue_head];
     queue_head = (queue_head + 1) % QUEUE_MAX;
     queue_len--;
-    start_event(q.kind, q.a, q.b, q.source, q.edge_age_us);
+    start_event(q.kind, q.a, q.b, q.source, q.edge_age_us, q.received_ms);
 }
 
 // Everything not yet acknowledged goes with the session: sent after a reconnect, a press would
@@ -174,6 +178,14 @@ static void drop_events(void) {
     events_lost += queue_len;
     queue_head = 0;
     queue_len = 0;
+}
+
+static void restart_after_lost_cc(void) {
+    // A CC may be a momentary release. Re-handshake so the service unwinds that session's holds.
+    session_up = false;
+    drop_events();
+    send_hello();
+    next_hello_ms = now_ms + HELLO_EVERY_MS;
 }
 
 static void handle_state(const uint8_t *p, uint8_t len) {
@@ -236,6 +248,19 @@ static void handle_frame(uint8_t type, const uint8_t *p, uint8_t len) {
             heartbeat_ms = (uint16_t)(p[2] | (p[3] << 8));
             if (heartbeat_ms == 0) {
                 heartbeat_ms = 250;
+            }
+            uint64_t nonce = 0;
+            if (len >= 5 && p[1] >= 1u) {
+                size_t tail = 5u + p[4];
+                if (tail + 8u <= len) {
+                    for (unsigned i = 0; i < 8u; i++) {
+                        nonce |= (uint64_t)p[tail + i] << (8u * i);
+                    }
+                }
+            }
+            if (input_nonce != nonce) {
+                drop_events();
+                input_nonce = nonce;
             }
             session_up = true;
             last_tx_ms = now_ms;
@@ -378,6 +403,9 @@ void proto_tick(uint32_t ms) {
             ev.tries++;
             ev.due_ms = now_ms + RETRY_EVERY_MS;
             printf("proto: event %u retransmit %u\n", (unsigned)ev.seq, (unsigned)ev.tries);
+        } else if (ev.kind == PROTO_EV_CC) {
+            restart_after_lost_cc();
+            return;
         } else {
             ev.pending = false;
             events_lost++;
@@ -414,29 +442,33 @@ bool proto_send_event_timed(uint8_t kind, uint8_t a, uint8_t b, uint8_t source, 
         return false;
     }
     if (!ev.pending) {
-        start_event(kind, a, b, source, edge_age_us);
+        start_event(kind, a, b, source, edge_age_us, now_ms);
         return true;
     }
     if (queue_len < QUEUE_MAX) {
-        queue[(queue_head + queue_len) % QUEUE_MAX] = (struct queued){kind, a, b, source, edge_age_us};
+        queue[(queue_head + queue_len) % QUEUE_MAX] = (struct queued){kind, a, b, source, edge_age_us, now_ms};
         queue_len++;
         return true;
     }
     // Full. A new value for a controller already waiting replaces it, since the newest value is
     // the one that matters; anything else is dropped and counted.
-    if (kind == PROTO_EV_CC || kind == PROTO_EV_EXPRESSION) {
+    if (kind == PROTO_EV_EXPRESSION) {
         for (unsigned i = 0; i < queue_len; i++) {
             struct queued *q = &queue[(queue_head + i) % QUEUE_MAX];
             if (q->kind == kind && q->a == a) {
                 q->b = b;
                 q->source = source;
                 q->edge_age_us = edge_age_us;
+                q->received_ms = now_ms;
                 return true;
             }
         }
     }
     events_lost++;
     printf("proto: event kind=0x%02x dropped, queue full\n", (unsigned)kind);
+    if (kind == PROTO_EV_CC) {
+        restart_after_lost_cc();
+    }
     return false;
 }
 

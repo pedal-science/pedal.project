@@ -1,0 +1,113 @@
+{
+  "id": "return-to-rig",
+  "title": "Return to Clean with an old edit in flight",
+  "goal": "Move to another preset and back without applying an edit made against the first load.",
+  "endTick": 6,
+  "leaseEnd": 4,
+  "events": [
+    "send",
+    "admit",
+    "adopt",
+    "expire",
+    "switchRig",
+    "rejectLoad",
+    "observeLocal",
+    "observe",
+    "tick",
+    "save"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing at gain 4. The renderer has already queued a block.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false, "localDry": false, "observedDry": false, "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "The gain edit is sent for the first load of Clean.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The edit is admitted while its intended load is still active.",
+      "state": {
+        "request": "admitted"
+      }
+    },
+    {
+      "event": "switchRig",
+      "actor": "Footswitch",
+      "note": "A press activates Lead and advances the load ID.",
+      "state": {
+        "load": 2,
+        "rig": "Lead"
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel learns that Lead is active.",
+      "state": {
+        "localRig": "Lead"
+      }
+    },
+    {
+      "event": "switchRig",
+      "actor": "Footswitch",
+      "note": "Returning to Clean creates a third load. It shares the rig name with the first.",
+      "state": {
+        "load": 3,
+        "rig": "Clean"
+      }
+    },
+    {
+      "event": "rejectLoad",
+      "actor": "namchaind",
+      "note": "At handoff, the earlier edit targets load 1. Its envelope is refused even though the rig name matches.",
+      "state": {
+        "request": "stale"
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel confirms the new Clean load.",
+      "state": {
+        "localRig": "Clean"
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "The app sees the new Clean load at the preset gain. A new edit would use load 3.",
+      "state": {}
+    }
+  ]
+}

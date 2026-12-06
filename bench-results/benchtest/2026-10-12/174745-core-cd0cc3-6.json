@@ -1,0 +1,89 @@
+{
+  "job": {
+    "id": "cd0cc3-6",
+    "kind": "analyse_recording",
+    "params": {
+      "url": "/api/helper/recording/cd0cc3-6",
+      "channel": 0,
+      "skip_seconds": 2
+    }
+  },
+  "result": {
+    "file": "bench-results/benchtest/2026-10-12/174745-core-cd0cc3-6.wav",
+    "channel": 0,
+    "skip_seconds": 2.0,
+    "sample_rate": 48000,
+    "samples": 864000,
+    "seconds": 18.0,
+    "bin_hz": 0.7324,
+    "full_scale_v": 1.0,
+    "dc_offset": -1.1539528215373003e-07,
+    "dc_offset_uv": -0.12,
+    "rms_dbfs": -65.63,
+    "rms_uv": 523.24,
+    "rms_dbfs_a": -65.42,
+    "rms_a_uv": 536.03,
+    "peak_dbfs": -51.61,
+    "lines_low": [
+      {
+        "hz": 198.49,
+        "dbfs": -109.8
+      },
+      {
+        "hz": 396.97,
+        "dbfs": -110.59
+      },
+      {
+        "hz": 749.27,
+        "dbfs": -82.34
+      },
+      {
+        "hz": 750.0,
+        "dbfs": -76.31
+      },
+      {
+        "hz": 750.73,
+        "dbfs": -82.34
+      }
+    ],
+    "lines_high": [
+      {
+        "hz": 1500.0,
+        "dbfs": -74.53
+      },
+      {
+        "hz": 2249.27,
+        "dbfs": -80.01
+      },
+      {
+        "hz": 2250.0,
+        "dbfs": -73.99
+      },
+      {
+        "hz": 3000.0,
+        "dbfs": -78.3
+      },
+      {
+        "hz": 6000.0,
+        "dbfs": -79.85
+      }
+    ],
+    "mains": [
+      {
+        "nominal_hz": 50.0,
+        "hz": 52.0,
+        "dbfs": -123.12
+      },
+      {
+        "nominal_hz": 100.0,
+        "hz": 99.61,
+        "dbfs": -123.38
+      },
+      {
+        "nominal_hz": 150.0,
+        "hz": 148.68,
+        "dbfs": -123.55
+      }
+    ]
+  }
+}

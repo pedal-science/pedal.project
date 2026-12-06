@@ -1,0 +1,131 @@
+{
+  "id": "retained-edit-recovery",
+  "title": "Recovering an edit after the service restarts",
+  "goal": "Keep the edit in Clean and the physical movement in the live sound, even if the service stops twice.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "send", "admit", "adopt", "expire", "tick", "move", "adoptPhysical", "observe", "observeLocal",
+    "stopConsumer", "startConsumer", "replayEdit", "beginSave", "projectPreset", "projectHistory",
+    "finishSave", "acknowledgeEdit"
+  ],
+  "steps": [
+    {
+      "event": "init", "actor": "Player",
+      "note": "Clean starts at gain 4. The stored preset and its empty history are current.",
+      "state": {
+        "tick": 0, "queued": [4], "audible": 4, "applied": 4, "working": 4,
+        "saved": 4, "savedUndo": 0, "storage": "idle", "checkpoint": 0,
+        "dry": false, "localDry": false, "observedDry": false, "effectBypass": false,
+        "observed": 4, "observedLocal": 4, "link": "live", "request": "idle",
+        "physical": "idle", "load": 1, "rig": "Clean", "observedRig": "Clean", "localRig": "Clean",
+        "consumer": true, "retained": false, "covered": false, "acknowledged": false, "classified": false
+      }
+    },
+    {
+      "event": "send", "actor": "ljoss",
+      "note": "ljoss sends a current gesture sample for gain 6 directly to the engine.",
+      "state": {"request": "sent"}
+    },
+    {
+      "event": "admit", "actor": "namchaind",
+      "note": "The engine stages the sample and reserves space to hold its applied outcome.",
+      "state": {"request": "admitted"}
+    },
+    {
+      "event": "stopConsumer", "actor": "pedald",
+      "note": "The edit consumer stops. The engine and renderer continue running.",
+      "state": {"consumer": false}
+    },
+    {
+      "event": "adopt", "actor": "namchaind",
+      "note": "The renderer adopts gain 6. The engine retains the exact preset edit while the consumer is away.",
+      "state": {"request": "applied", "applied": 6, "queued": [4, 6], "retained": true}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "Previously rendered gain-4 audio reaches playback first.",
+      "state": {"tick": 1, "queued": [6]}
+    },
+    {
+      "event": "startConsumer", "actor": "pedald",
+      "note": "The service returns. Physical mapping is ready while preset replay is still pending.",
+      "state": {"consumer": true}
+    },
+    {
+      "event": "move", "actor": "MIDI",
+      "note": "Physical expression moves the same control to gain 2 and ends the app gesture.",
+      "state": {"physical": "pending"}
+    },
+    {
+      "event": "adoptPhysical", "actor": "namchaind",
+      "note": "The renderer adopts gain 2 at the next boundary. The previously applied edit remains in the feed.",
+      "state": {"physical": "applied", "applied": 2, "queued": [6, 2]}
+    },
+    {
+      "event": "observe", "actor": "ljoss",
+      "note": "ljoss confirms gain 2 as the current live value.",
+      "state": {"observed": 2}
+    },
+    {
+      "event": "observeLocal", "actor": "rigpa",
+      "note": "The pedal display also confirms gain 2.",
+      "state": {"observedLocal": 2}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "The gain-6 audio already in the output queue plays next.",
+      "state": {"tick": 2, "queued": [2], "audible": 6}
+    },
+    {
+      "event": "replayEdit", "actor": "pedald",
+      "note": "The consumer reads the exact retained edit for Clean. The working preset becomes gain 6 while the live value stays at 2.",
+      "state": {"working": 6}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "The first block reflecting physical expression reaches playback.",
+      "state": {"tick": 3, "queued": [], "audible": 2}
+    },
+    {
+      "event": "beginSave", "actor": "pedald",
+      "note": "The storage worker records the preset revision and the matching history.",
+      "state": {"storage": "journal"}
+    },
+    {
+      "event": "projectPreset", "actor": "pedald",
+      "note": "The preset file is published from the recovery record.",
+      "state": {"storage": "preset"}
+    },
+    {
+      "event": "projectHistory", "actor": "pedald",
+      "note": "The undo history containing one gain gesture is published from the same record.",
+      "state": {"storage": "history"}
+    },
+    {
+      "event": "finishSave", "actor": "pedald",
+      "note": "The preset and undo pair is durable. Its recovery position covers the edit.",
+      "state": {"storage": "idle", "saved": 6, "savedUndo": 1, "covered": true}
+    },
+    {
+      "event": "stopConsumer", "actor": "pedald",
+      "note": "The service stops again before acknowledging the engine. The retained record is still available.",
+      "state": {"consumer": false}
+    },
+    {
+      "event": "startConsumer", "actor": "pedald",
+      "note": "The service restarts and has the durable preset, undo step and recovery position.",
+      "state": {"consumer": true}
+    },
+    {
+      "event": "replayEdit", "actor": "pedald",
+      "note": "The record is offered again. Its covered position prevents a second undo step.",
+      "state": {}
+    },
+    {
+      "event": "acknowledgeEdit", "actor": "pedald",
+      "note": "The engine can release the edit. Recalling Clean later will use gain 6, and the player still hears gain 2 now.",
+      "state": {"retained": false, "acknowledged": true}
+    }
+  ]
+}

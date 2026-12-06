@@ -152,7 +152,9 @@
           "value" : "B4B-XH-A"
         }
       ],
-      "cutGaps" : [],
+      "cutGaps" : [
+
+      ],
       "cutHoles" : [
         {
           "column" : 9,
@@ -307,17 +309,21 @@
         }
       ]
     },
-    "createdAt" : 814297682.0,
+    "createdAt" : 814297682,
     "history" : {
       "cursor" : 0,
-      "entries" : []
+      "entries" : [
+
+      ]
     },
-    "modifiedAt" : 814297682.0,
+    "modifiedAt" : 814311821.652367,
     "view" : {
       "orientation" : 0,
-      "panX" : 0,
-      "panY" : 0,
-      "side" : "top"
+      "panX" : -22.330716988451428,
+      "panY" : 0.325145721435554,
+      "side" : "top",
+      "updatedAt" : 814311821.652367,
+      "zoom" : 42.493556408171955
     }
   }
 }

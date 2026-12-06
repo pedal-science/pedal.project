@@ -84,7 +84,7 @@ class FrameTests(unittest.TestCase):
         session = Session(link)
         self.assertEqual(
             session.feed(data),
-            [{"type": EVENT, "seq": 7, "source": 1, "kind": 0x10, "a": 80, "b": 127}],
+            [{"type": EVENT, "seq": 7, "input_session": 1, "source": 1, "kind": 0x10, "a": 80, "b": 127}],
         )
 
     def test_empty_payload_round_trips(self):
@@ -177,8 +177,24 @@ class SessionTests(unittest.TestCase):
             [{"type": HELLO, "major": 2, "minor": 0, "caps": 0x0003, "fw": "v1.2.3"}],
         )
         self.assertEqual(self.link.types(), [WELCOME, STATE])
-        # WELCOME is v2.0 with our heartbeat, then the service string as a `str8` (draft 2).
-        self.assertEqual(self.link.payloads(WELCOME), [bytes([2, 0, 250, 0, 10]) + b"pedald 0.1"])
+        welcome, = self.link.payloads(WELCOME)
+        self.assertEqual(welcome[:-8], bytes([2, 1, 250, 0, 10]) + b"pedald 0.1")
+        self.assertNotEqual(welcome[-8:], bytes(8))
+
+    def test_an_old_nonce_cannot_deliver_or_acknowledge_an_edge_after_reconnect(self):
+        self.session.feed(hello(minor=1))
+        first = self.link.payloads(WELCOME)[-1][-8:]
+        edge = bytes([7, 2, 0x10, 81, 127, 255, 255]) + (220000).to_bytes(4, "little")
+        scoped, = self.session.feed(frame(EVENT, edge + first))
+        self.assertTrue(scoped["scoped_input"])
+        self.assertEqual(scoped["edge_age_us"], 220000)
+        self.session.feed(hello(minor=1))
+        second = self.link.payloads(WELCOME)[-1][-8:]
+        acks = len(self.link.payloads(ACK))
+        self.assertEqual(self.session.feed(frame(EVENT, edge + first)), [])
+        self.assertEqual(len(self.link.payloads(ACK)), acks)
+        fresh, = self.session.feed(frame(EVENT, edge + second))
+        self.assertNotEqual(scoped["input_session"], fresh["input_session"])
 
     def test_a_second_hello_gets_another_welcome_and_state(self):
         # A HELLO is the Pico (re)starting the handshake — at boot, or after it reset. Answering
@@ -198,7 +214,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(returned[0]["major"], 1)
         code, payload = self.link.frames[0][1][0], self.link.frames[0][1]
         self.assertEqual(code, protocol.ERR_VERSION)
-        self.assertIn("2.0", payload[2:].decode())          # the str8 text names both versions
+        self.assertIn("2.1", payload[2:].decode())          # the str8 text names both versions
         self.assertIn("1.0", payload[2:].decode())
 
     def test_a_matching_hello_after_a_refusal_still_brings_the_session_up(self):
@@ -218,7 +234,7 @@ class SessionTests(unittest.TestCase):
         data = event(9, source=1, kind=0x10, a=80, b=127)
         self.assertEqual(
             self.session.feed(data),
-            [{"type": EVENT, "seq": 9, "source": 1, "kind": 0x10, "a": 80, "b": 127}],
+            [{"type": EVENT, "seq": 9, "input_session": 1, "source": 1, "kind": 0x10, "a": 80, "b": 127}],
         )
         self.assertEqual(self.session.feed(data), [])
         self.assertEqual(self.link.payloads(ACK), [b"\x09", b"\x09"])
@@ -342,7 +358,8 @@ class SessionTests(unittest.TestCase):
         data = frame(EVENT, bytes([4, 1, 0x10, 81, 127, 0xE0, 0x2E]))
         self.assertEqual(
             session.feed(data),
-            [{"type": EVENT, "seq": 4, "source": 1, "kind": 0x10, "a": 81, "b": 127, "edge_age_us": 12000}],
+            [{"type": EVENT, "seq": 4, "input_session": 1, "source": 1, "kind": 0x10, "a": 81, "b": 127,
+              "edge_age_us": 12000}],
         )
 
     def test_send_slate_pulse_requires_session_and_sends_cfg(self):

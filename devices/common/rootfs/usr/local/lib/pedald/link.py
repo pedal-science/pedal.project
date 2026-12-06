@@ -120,6 +120,8 @@ class Link:
             except OSError:
                 pass
             self.fd = None
+            if self.session is not None:
+                self.session.disconnect()
             self.log(f"{self.device} closed")
 
     def _drop(self, reason):

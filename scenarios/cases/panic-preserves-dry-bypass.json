@@ -1,0 +1,189 @@
+{
+  "id": "panic-preserves-dry-bypass",
+  "title": "Panic silences dry bypass without clearing it",
+  "goal": "Hear the already queued blocks, then silence. A fresh unmute restores the same dry route.",
+  "endTick": 8,
+  "leaseEnd": 7,
+  "events": [
+    "toggleOutput",
+    "renderOutput",
+    "tick",
+    "requestMute",
+    "adoptMute",
+    "expireMute",
+    "observe",
+    "observeLocal"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing and one processed block is queued.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "muted": false,
+        "muteRequest": "idle",
+        "localMuted": false,
+        "observedMuted": false
+      }
+    },
+    {
+      "event": "toggleOutput",
+      "actor": "Footswitch",
+      "note": "The player selects dry bypass.",
+      "state": {
+        "dry": true
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "namchaind",
+      "note": "A dry block joins the already queued rig block.",
+      "state": {
+        "queued": [
+          4,
+          9
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The earlier rig block reaches the output.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          9
+        ]
+      }
+    },
+    {
+      "event": "requestMute",
+      "actor": "Player",
+      "note": "The operator uses namchainctl to send panic with a live permit.",
+      "state": {
+        "muteRequest": "queued"
+      }
+    },
+    {
+      "event": "adoptMute",
+      "actor": "namchaind",
+      "note": "The renderer mutes the output. Dry bypass stays latched and its earlier block stays queued.",
+      "state": {
+        "muted": true,
+        "muteRequest": "applied"
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "namchaind",
+      "note": "Silence joins the output queue behind the earlier dry block.",
+      "state": {
+        "queued": [
+          9,
+          0
+        ]
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "The app sees mute and dry bypass as separate state.",
+      "state": {
+        "observedDry": true,
+        "observedMuted": true
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The pedal view also sees mute and dry bypass.",
+      "state": {
+        "localDry": true,
+        "localMuted": true
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The already queued dry block plays.",
+      "state": {
+        "tick": 2,
+        "audible": 9,
+        "queued": [
+          0
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The first muted block reaches playback.",
+      "state": {
+        "tick": 3,
+        "audible": 0,
+        "queued": []
+      }
+    },
+    {
+      "event": "requestMute",
+      "actor": "Player",
+      "note": "The operator requests unmute with a fresh permit.",
+      "state": {
+        "muteRequest": "queued"
+      }
+    },
+    {
+      "event": "adoptMute",
+      "actor": "namchaind",
+      "note": "The renderer unmutes. The dry route stays selected.",
+      "state": {
+        "muted": false,
+        "muteRequest": "applied"
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "namchaind",
+      "note": "The first unmuted block carries dry input.",
+      "state": {
+        "queued": [
+          9
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The player hears dry input again.",
+      "state": {
+        "tick": 4,
+        "audible": 9,
+        "queued": []
+      }
+    }
+  ]
+}

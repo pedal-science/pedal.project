@@ -248,5 +248,15 @@ class Autosave(unittest.TestCase):
             cfg._set("x", "autosave", "yes")
 
 
+class GuardedHttp(unittest.TestCase):
+    def test_opt_in_requires_a_boolean(self):
+        cfg = Config()
+        self.assertIs(cfg.require_guarded_http, False)
+        cfg._set("pedald.json", "require_guarded_http", True)
+        self.assertIs(cfg.require_guarded_http, True)
+        with self.assertRaises(ConfigError):
+            cfg._set("pedald.json", "require_guarded_http", "true")
+
+
 if __name__ == "__main__":
     unittest.main()

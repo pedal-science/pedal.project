@@ -1,0 +1,133 @@
+{
+  "id": "retained-structural-recovery",
+  "title": "Recovering a graph edit with expression active",
+  "goal": "Add a gain block to the preset while a temporary expression value is playing and the preset service restarts.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "moveExpressionBeforeEdit", "send", "admit", "finishCompile", "stageDocument",
+    "rejectLateDocument", "adopt", "tick", "expire", "observe", "observeLocal",
+    "stopConsumer", "startConsumer", "replayEdit", "beginSave", "projectPreset",
+    "projectHistory", "finishSave", "acknowledgeEdit"
+  ],
+  "steps": [
+    {
+      "event": "init", "actor": "Player",
+      "note": "Clean is playing. The live expression value and the value stored in the preset are both 4.",
+      "state": {
+        "tick": 0, "queued": [4], "audible": 4, "applied": 4, "working": 4, "saved": 4,
+        "savedUndo": 0, "storage": "idle", "checkpoint": 0, "dry": false, "localDry": false,
+        "observedDry": false, "effectBypass": false, "observed": 4, "observedLocal": 4,
+        "link": "live", "request": "idle", "physical": "idle", "load": 1, "rig": "Clean",
+        "observedRig": "Clean", "localRig": "Clean", "consumer": true, "retained": false,
+        "covered": false, "acknowledged": false, "classified": false, "preparation": "idle",
+        "expression": 4, "workingExpression": 4, "savedExpression": 4
+      }
+    },
+    {
+      "event": "moveExpressionBeforeEdit", "actor": "MIDI",
+      "note": "The expression pedal changes its mapped control to 2 for this load. The working preset retains 4.",
+      "state": {"expression": 2}
+    },
+    {
+      "event": "send", "actor": "ljoss",
+      "note": "The player adds a gain block. The request carries the current graph and echoes the temporary expression value.",
+      "state": {"request": "sent"}
+    },
+    {
+      "event": "admit", "actor": "namchaind",
+      "note": "The command is current. The engine reserves space for the result and prepares the changed graph on its worker.",
+      "state": {"request": "admitted", "preparation": "compiling"}
+    },
+    {
+      "event": "stopConsumer", "actor": "pedald",
+      "note": "The preset consumer stops. The engine continues work on the graph and continues to play.",
+      "state": {"consumer": false}
+    },
+    {
+      "event": "finishCompile", "actor": "namchaind",
+      "note": "The changed graph is ready. The current graph keeps playing until render adoption.",
+      "state": {"preparation": "ready"}
+    },
+    {
+      "event": "stageDocument", "actor": "namchaind",
+      "note": "The engine rechecks the load and publishes the graph to the renderer.",
+      "state": {"preparation": "staged"}
+    },
+    {
+      "event": "adopt", "actor": "namchaind",
+      "note": "The renderer adopts the graph before its deadline. The engine retains the exact change while the consumer is away.",
+      "state": {"request": "applied", "preparation": "installed", "applied": 6, "queued": [4, 6], "retained": true}
+    },
+    {
+      "event": "observe", "actor": "ljoss",
+      "note": "ljoss reflects the applied graph. The preset save is still pending.",
+      "state": {"observed": 6}
+    },
+    {
+      "event": "observeLocal", "actor": "rigpa",
+      "note": "The pedal's screen also shows the applied graph.",
+      "state": {"observedLocal": 6}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "The block rendered with the old graph reaches the output first.",
+      "state": {"tick": 1, "queued": [6]}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "The first block affected by the new graph reaches the output. Expression is still at 2.",
+      "state": {"tick": 2, "queued": [], "audible": 6}
+    },
+    {
+      "event": "startConsumer", "actor": "pedald",
+      "note": "The preset service returns and reads the retained effect from the engine.",
+      "state": {"consumer": true}
+    },
+    {
+      "event": "replayEdit", "actor": "pedald",
+      "note": "The exact graph change enters the working preset. The expression control still has its original preset value of 4.",
+      "state": {"working": 6}
+    },
+    {
+      "event": "beginSave", "actor": "pedald",
+      "note": "The writer captures the working graph and its undo step in one recovery record.",
+      "state": {"storage": "journal"}
+    },
+    {
+      "event": "projectPreset", "actor": "pedald",
+      "note": "The writer publishes the preset from the recovery record.",
+      "state": {"storage": "preset"}
+    },
+    {
+      "event": "projectHistory", "actor": "pedald",
+      "note": "The writer publishes the matching undo history.",
+      "state": {"storage": "history"}
+    },
+    {
+      "event": "finishSave", "actor": "pedald",
+      "note": "The new graph and one undo step are durable. The engine can now release the retained result.",
+      "state": {"storage": "idle", "saved": 6, "savedUndo": 1, "covered": true}
+    },
+    {
+      "event": "stopConsumer", "actor": "pedald",
+      "note": "The service stops again before the engine receives its acknowledgement.",
+      "state": {"consumer": false}
+    },
+    {
+      "event": "startConsumer", "actor": "pedald",
+      "note": "The restarted service finds the engine still retains the same effect.",
+      "state": {"consumer": true}
+    },
+    {
+      "event": "replayEdit", "actor": "pedald",
+      "note": "The saved history already covers this outcome. The graph, undo count and sounding state stay as they are.",
+      "state": {}
+    },
+    {
+      "event": "acknowledgeEdit", "actor": "pedald",
+      "note": "The engine releases the outcome after the service confirms the durable commit.",
+      "state": {"retained": false, "acknowledged": true}
+    }
+  ]
+}

@@ -12,8 +12,8 @@ must not wait on a client — the HTTP server, the resume read — is either che
 and an HTTP route that needs the engine hands the call to the loop (`on_loop`).
 """
 import argparse
+import concurrent.futures
 import copy
-import hashlib
 import json
 import os
 import queue
@@ -23,10 +23,12 @@ import sys
 import threading
 import time
 import uuid
+from dataclasses import dataclass, field
 
 from . import config as config_mod
 from . import identity as identity_mod
 from . import catalogue as catalogue_mod
+from . import edit_feed as edit_mod
 from . import events as events_mod
 from . import files as files_mod
 from . import history as history_mod
@@ -39,6 +41,8 @@ from . import sse
 from .engine import EngineClient, EngineError
 from .httpd import File, Server, Stream
 from .link import Link, monotonic_raw_ns
+from .output_bypass import OFFER_NS, OutputBypass
+from .preset_writer import PresetRevision, PresetWriter
 
 VERSION = "pedald 0.1"
 #: The version of what views read from this service (docs/pedal-service.md).
@@ -54,6 +58,10 @@ ON_LOOP_WAIT_S = 10.0
 AUTOSAVE_AFTER_S = 1.0
 #: How often a CC mapped to a parameter reaches the engine, the newest value winning.
 PARAM_INTERVAL_S = 0.01
+SELECTION_WINDOW_NS = 250_000_000
+SELECTION_POLL_S = 0.015
+SELECTION_OUTCOME_GRACE_S = 0.1
+SELECTION_OFFER_INTERVAL_S = 0.095
 MAX_BANK_RIGS = 8
 
 #: `source` on a Pico event (docs/uart-protocol.md), as a view is told it.
@@ -129,7 +137,17 @@ def _verdict(cost):
 
 
 class LoopUnavailable(Exception):
-    """The loop didn't get to it: it is stopping, or it has been busy for `ON_LOOP_WAIT_S`."""
+    """The service could not finish the request within the caller's wait."""
+
+    def response(self):
+        return 503, {"error": str(self), "outcome": "not_started"}
+
+
+class LoopOutcomeUnknown(LoopUnavailable):
+    """The loop had already started the request when the caller's wait ended."""
+
+    def response(self):
+        return 504, {"error": str(self), "outcome": "unknown"}
 
 
 def cause_label(kind, a, b, source):
@@ -592,12 +610,99 @@ def _needs_measuring(issues):
     return [rows[row] for row in sorted(rows)]
 
 
+@dataclass
+class PendingSelection:
+    identity: dict
+    position: tuple
+    playing: str | None
+    cause: dict
+    action: dict
+    poll_at: float
+    forget_at: float
+    result: concurrent.futures.Future | None = None
+    outgoing_load: str | None = None
+
+
+@dataclass
+class SelectionOffer:
+    context: tuple
+    deadline_ns: int
+    requests: set = field(default_factory=set)
+
+
+@dataclass
+class PendingHistory:
+    identity: dict
+    rig: str
+    result: concurrent.futures.Future
+    poll_at: float
+    forget_at: float
+    adopted: bool = False
+
+
+@dataclass
+class PendingEffectToggle:
+    identity: dict
+    cause: dict
+    action: dict
+    poll_at: float
+    forget_at: float
+
+
+@dataclass(frozen=True)
+class EffectPress:
+    input_key: tuple
+    token: str
+    load: str
+    element: str
+
+
+@dataclass
+class LibraryChange:
+    kind: str
+    name: str
+    to: str | None = None
+    source: str | None = None
+    client: str | None = None
+    select: bool = False
+    selection_scope: dict | None = None
+    expected: tuple | None = None
+    offer: SelectionOffer | None = None
+    refusal: dict | None = None
+    neighbour: str | None = None
+    document: dict | None = None
+    revision: str | None = None
+    running_source: tuple | None = None
+    uncertain: bool = False
+    reply: concurrent.futures.Future = field(default_factory=concurrent.futures.Future)
+    playback: concurrent.futures.Future = field(default_factory=concurrent.futures.Future)
+
+    @property
+    def names(self):
+        return {name.casefold() for name in (self.name, self.to) if name is not None}
+
+
 class Service:
     # What the loop has and a service under test may not: no ring means nothing to tell, and no loop
     # thread means `on_loop` runs the call where it is.
     hub = None
     loop_thread = None
     _wake_w = None
+    selection = None
+    output_hold = None
+    effect_press = None
+    effect_toggle_pending = None
+    tuner_state = None
+    effect_hold_observed = None
+    selection_projection = None
+    bank_revision = None
+    bank_sync_unknown = False
+    timed_selection = False
+    timed_history = False
+    timed_effect_toggle = False
+    history_pending = None
+    history_epoch = None
+    library_write = None
     #: How many times the loop has gone round, for /status: it is how a spin shows.
     loop_passes = 0
 
@@ -611,14 +716,19 @@ class Service:
         self.status_at = 0.0
         self.pico = {}
         self.bypass = False
+        self.output_bypass = OutputBypass()
         self.tuner = False
         self.state_key = None
         self.state_at = 0.0
         self.positions_at = 0.0
         self.bank_at = 0.0               # when the library was last listed (relist_rigs)
+        self.bank_revision = uuid.uuid4().hex
+        self.history_epoch = uuid.uuid4().hex
+        self.selection_offers = {}
+        self.selection_offer_at = 0.0
         self.identity = identity_mod.Identity(cfg.state_root, log)
         self.hub = sse.EventHub()
-        self.work = queue.SimpleQueue()
+        self.work = queue.Queue(maxsize=cfg.max_connections)
         self.engine_protocol = None
         self._wake_r, self._wake_w = os.pipe()
         os.set_blocking(self._wake_r, False)
@@ -657,27 +767,33 @@ class Service:
         # The rig library's HTTP side (v3): the routes write files on the server's threads and
         # queue what changed; the loop (apply_library_changes) is what moves the bank and the
         # verdicts, so neither is ever touched from two threads.
-        self.library = library_mod.RigLibrary(cfg.rigs_root, cfg.max_rig_bytes, log=log)
+        self.library = library_mod.RigLibrary(cfg.rigs_root, cfg.max_rig_bytes, log=log, state_root=cfg.state_root)
+        self.preset_writer = PresetWriter(self.library, self.wake, log)
+        self.edit_feed = edit_mod.EditFeed(cfg, token, self.library, self.wake, log)
+        self.edit_page = None
+        self.edit_waiting = {}
+        self.edit_unresolved = []
         self.library_changes = queue.SimpleQueue()
         self.files = files_mod.Files({"models": cfg.models_root, "irs": cfg.irs_root},
                                      {"models": cfg.max_model_bytes, "irs": cfg.max_ir_bytes},
                                      os.path.join(cfg.cache_root, "hashes.json"), log=log,
                                      publish=self.publish)
         self.catalogue = catalogue_mod.Catalogue(log=log)
-        self.resume = resume_mod.Resume(self.engine, cfg.rigs_root, state_root=cfg.state_root, log=log,
-                                        after_save=self.write_resume_record)
+        checkpoint_engine = EngineClient(host=cfg.engine_host, port=cfg.engine_port, token=token,
+                                         timeout=1.0, client="pedald-checkpoint")
+        self.resume = resume_mod.Resume(checkpoint_engine, cfg.rigs_root, state_root=cfg.state_root, log=log)
         # The rig: what is playing, what is stored, and the performance between them ("Keeping the rig").
         self.rig_state = running_mod.Running(self.stored_document)
         self.history = history_mod.History(os.path.join(cfg.state_root, "history"), log=log)
         self.follower = events_mod.Follower(cfg.engine_host, cfg.engine_port, token, wake=self.wake, log=log)
         self.followed = False            # whether the engine's rig has been looked at since starting
         self.save_due = None             # when the edited rig is written
-        self.resume_written = None
-        self.params_pending = {}         # (chain, node, param) -> value, a CC's newest
+        self.preset_version = 0          # library version observed when following the preset
+        self.params_pending = {}         # (load, chain, node, param) -> (value, from_uart)
         self.params_sent_at = 0.0
         self.http = Server(cfg.http_host, cfg.http_port, token,
                            {"/status": self.handle_status,
-                            # The Pico's own vocabulary, over HTTP: one event, the same shape the
+                            # The compatibility HTTP route accepts one event in the same shape the
                             # link carries (`{"kind": 1, "a": 0, "b": 0}`), handed to the same
                             # `on_event` the UART reader calls. It is how a press is driven without
                             # the hardware -- T7's service half and T8's storm are measured through
@@ -697,6 +813,8 @@ class Service:
                             "POST /library/refresh": self.handle_refresh,
                             "GET /running": self.handle_running,
                             "PUT /running": self.handle_running,
+                            "GET /bypass": self.handle_bypass,
+                            "PUT /bypass": self.handle_bypass,
                             "GET /tuner": self.handle_tuner,
                             "PUT /tuner": self.handle_tuner,
                             "POST /undo": self.handle_undo,
@@ -726,55 +844,74 @@ class Service:
         """Run `call` on the loop and return what it returns, or raise what it raises.
 
         The engine client belongs to one thread (engine.py), so this is how an HTTP route asks it
-        something. Raises `LoopUnavailable` if the loop doesn't get to it within `wait`. A call that
-        was still queued then will still run, so it should be one a client can safely see happen late.
+        something. Queued work expires at its deadline. Work already started can outlast the
+        caller's wait, in which case the caller has no confirmed outcome.
         """
         if self.loop_thread is None or threading.current_thread() is self.loop_thread:
             return call()
         if not self.running:
             raise LoopUnavailable("the service is stopping")
-        item = {"call": call, "done": threading.Event(), "result": None, "error": None}
-        self.work.put(item)
+        result = concurrent.futures.Future()
+        deadline = time.monotonic() + wait
+        try:
+            self.work.put_nowait((call, deadline, result))
+        except queue.Full:
+            raise LoopUnavailable("the service's work queue is full") from None
         self.wake()
-        if not item["done"].wait(wait):
-            raise LoopUnavailable(f"the service's loop has been busy for {wait:g} s")
-        if item["error"] is not None:
-            raise item["error"]
-        return item["result"]
+        done, _ = concurrent.futures.wait((result,), timeout=max(0, deadline - time.monotonic()))
+        if done or result.done():
+            return result.result()
+        if result.cancel():
+            raise LoopUnavailable("the request expired before it started")
+        if result.done():
+            return result.result()
+        raise LoopOutcomeUnknown("the request has started and its outcome is unknown")
 
     def run_work(self):
         """What the HTTP threads have handed over. On the loop."""
         while True:
             try:
-                item = self.work.get_nowait()
+                call, deadline, result = self.work.get_nowait()
             except queue.Empty:
                 return
+            if not result.set_running_or_notify_cancel():
+                continue
+            if time.monotonic() >= deadline:
+                result.set_exception(LoopUnavailable("the request expired before it started"))
+                continue
             try:
-                item["result"] = item["call"]()
+                value = call()
             except Exception as exc:        # the asker's to deal with: it re-raises on its own thread
-                item["error"] = exc
-            item["done"].set()
+                result.set_exception(exc)
+            else:
+                result.set_result(value)
 
     def refuse_work(self):
         """The loop is finished: nobody waiting should wait for it to say so."""
         while True:
             try:
-                item = self.work.get_nowait()
+                _, _, result = self.work.get_nowait()
             except queue.Empty:
                 return
-            item["error"] = LoopUnavailable("the service is stopping")
-            item["done"].set()
+            if result.set_running_or_notify_cancel():
+                result.set_exception(LoopUnavailable("the service is stopping"))
 
     def next_wait(self, now):
         """How long the loop may sleep. A closed link has no clock to keep, so it sleeps until the
         next thing is due: this is what stopped the loop spinning on a host with no UART."""
+        if self.selection is not None:
+            return max(0.0, min(PARAM_INTERVAL_S, self.selection.poll_at - now))
         if self.params_pending:
             return PARAM_INTERVAL_S
-        if self.link.open:
-            return LINK_WAIT_S if self.save_due is None else max(0.0, min(LINK_WAIT_S, self.save_due - now))
-        due = [self.status_at + STATUS_POLL_S - now, self.link.retry_in(now)]
-        if self.positions_at:
+        due = [LINK_WAIT_S] if self.link.open else [self.status_at + STATUS_POLL_S - now, self.link.retry_in(now)]
+        if self.positions_at and not self.link.open:
             due.append(self.positions_at + 2.0 - now)
+        if self.timed_selection:
+            due.append(self.selection_offer_at - now)
+        if self.history_pending is not None:
+            due.append(self.history_pending.poll_at - now)
+        if self.effect_toggle_pending is not None:
+            due.append(self.effect_toggle_pending.poll_at - now)
         if self.save_due is not None:
             due.append(self.save_due - now)
         return max(0.0, min(due))
@@ -784,18 +921,36 @@ class Service:
         if self.hub is not None:
             self.hub.publish(kind, data)
 
+    def effect_hold_now(self, load):
+        effect = self.effect_hold_observed
+        return effect if effect and not self.engine_down and load == effect.get("load_id") else None
+
     def _running_now(self):
         status = self.status if isinstance(self.status, dict) else {}
         current = self.mapping.current_name()
         following = self.mapping.neighbour()
-        return {"rig": status.get("rig_name") or current,
+        state = self.rig_state
+        rig, load = status.get("rig_name") or current, state.load_id
+        if self.selection is not None:
+            load = self.selection.outgoing_load
+        elif self.selection_projection is not None:
+            selected, adopted_load, outgoing_load = self.selection_projection
+            if rig == selected and load == outgoing_load:
+                load = adopted_load
+        matching_document = load == state.load_id
+        return {"rig": rig,
                 "bank": self.mapping.bank, "position": self.mapping.rig,
                 "bank_size": len(self.mapping.current_bank()),
+                "selection_pending": self.selection is not None,
                 "next": None if following == current else following,
                 "bypass": self.bypass,
+                "output_bypass": self.output_bypass.public(),
+                "effect_hold": self.effect_hold_now(load),
                 "tuner": self.tuner,
-                "modified": self.rig_state.modified,
-                "performance": self.rig_state.performance()}
+                "modified": state.modified if matching_document else None,
+                "recovery": state.recovery if matching_document else None,
+                "load_id": load,
+                "performance": state.performance() if matching_document else []}
 
     def _engine_now(self):
         status = self.status if isinstance(self.status, dict) else {}
@@ -809,13 +964,16 @@ class Service:
         if self.hub is None:
             return
         for kind, value in (("running", self._running_now()), ("engine", self._engine_now()),
-                            ("bank", {"banks": self.mapping.banks, "bank": self.mapping.bank})):
+                            ("bank", self.bank_public())):
             if value != self.published[kind]:
                 self.published[kind] = value
                 self.publish(kind, value)
+                if kind == "bank" and self.timed_selection:
+                    self.selection_offer_at = 0.0
 
     def pedal_public(self):
-        return {"id": self.identity.id, "name": self.identity.name, "api": API}
+        return {"id": self.identity.id, "name": self.identity.name, "api": API,
+                "require_guarded_http": self.cfg.require_guarded_http}
 
     def hello(self):
         """What a client should hold on connecting. Read on its own thread, from what the loop has
@@ -834,8 +992,7 @@ class Service:
     def _save_position(self):
         path = os.path.join(self.cfg.state_root, "bank.json")
         try:
-            os.makedirs(self.cfg.state_root, exist_ok=True)
-            resume_mod.write_atomic(path, json.dumps(self.mapping.position_state(), indent=2) + "\n")
+            resume_mod.write_atomic_plain(path, json.dumps(self.mapping.position_state(), indent=2) + "\n")
         except OSError as exc:
             self.log(f"could not save {path}: {exc}")
 
@@ -879,41 +1036,90 @@ class Service:
             trigger_ns = event["trigger_ns"]
         else:
             trigger_ns = monotonic_raw_ns()
-        # While the tuner is up (the pedal's bypass until there is a relay), a switch's press
+        held_key = (event.get("input_session"), event.get("source"), a)
+        effect_element = None
+        output_momentary = False
+        if kind == "cc":
+            effect_element = self.mapping.effect_hold_target(a)
+            output_momentary = self.mapping.is_output_hold(a)
+            # A release follows its original mapping even if configuration changed while held.
+            if self.output_hold is not None and self.output_hold[0] == held_key:
+                output_momentary, effect_element = True, None
+            elif self.effect_press is not None and self.effect_press.input_key == held_key:
+                output_momentary, effect_element = False, self.effect_press.element
+        if (output_momentary or effect_element) and (int(b) < 64 or not self.tuner):
+            result = (self.output_hold_edge(event, trigger_ns, via) if output_momentary
+                      else self.effect_hold_edge(event, trigger_ns, via, effect_element))
+            if result is not None:
+                cause = {"source": trigger_source, "kind": kind, "a": a, "b": b,
+                         "label": cause_label(kind, a, b, trigger_source)}
+                self.publish("action", {"cause": cause, "action": {
+                    "action": "output_hold" if output_momentary else "effect_hold",
+                    "element": effect_element, "held": int(b) >= 64},
+                                        "result": result})
+            return result
+        # While the tuner is up, a switch's press
         # leaves it and does nothing else. The release that ends the hold is not a press: the
         # Pico sends only 0 for it. A parameter CC is a sweep, not a switch.
         if self.tuner and (kind == "pc" or (kind == "cc" and int(b) >= 64)) \
                 and (via == "http" or event.get("source") == 1):
-            self.set_tuner(False, cause={"source": trigger_source, "kind": kind, "a": a, "b": b})
             cause = {"source": trigger_source, "kind": kind, "a": a, "b": b,
                      "label": cause_label(kind, a, b, trigger_source)}
             if client:
                 cause["client"] = client
+            if self.tuner_state is None:
+                self.set_tuner(False, cause=cause)
+                result = {"ok": True, "tuner": False}
+            elif via == "http":
+                result = {"ok": False, "code": "unsupported", "reason": "Use guarded tuner control."}
+            else:
+                result = self.leave_tuner(trigger_ns)
             self.publish("action", {"cause": cause, "action": {"action": "tuner", "on": False},
-                                    "result": {"ok": True, "tuner": False}})
-            return {"ok": True, "tuner": False}
+                                    "result": result})
+            return result
+        selection_before = self.mapping.bank, self.mapping.rig, self.mapping.direction
         action = self.mapping.action(kind, a, b)
+        cause = {"source": trigger_source, "kind": kind, "a": a, "b": b,
+                 "label": cause_label(kind, a, b, trigger_source)}
+        if client:
+            cause["client"] = client
         if action is None:
             result = {"ok": False, "reason": "no rig can play here"}
-        elif action["action"] == "tuner":
-            self.set_tuner(action["on"])
-            result = {"ok": True, "on": action["on"]}
+            if self.selection is not None:
+                self.mapping.bank, self.mapping.rig, self.mapping.direction = selection_before
+        elif action["action"] == "bypass":
+            if via == "http":
+                result = {"ok": False, "code": "bypass_permit_required", "reason": "use PUT /bypass"}
+            else:
+                result = self.set_output_bypass(action.get("on"))
         elif action["action"] == "load":
             tag = f"load:{trigger_source}"
-            result = self.load_rig(action["rig"], tag, trigger_ns=trigger_ns,
-                                   trigger_source=trigger_source) or {"ok": True, "rig": action["rig"]}
+            if self.selection is not None:
+                self.mapping.bank, self.mapping.rig, self.mapping.direction = selection_before
+                result = {"ok": False, "code": "selection_pending",
+                          "message": "the preceding selection is awaiting confirmation"}
+            elif via is None and self.timed_selection:
+                position = self.mapping.bank, self.mapping.rig, self.mapping.direction
+                self.mapping.bank, self.mapping.rig, self.mapping.direction = selection_before
+                result = self.start_selection(action, position, cause, tag, trigger_ns + SELECTION_WINDOW_NS,
+                                              trigger_ns=trigger_ns)
+                if result.get("status") == "queued":
+                    return result
+            else:
+                result = self.load_rig(action["rig"], tag, trigger_ns=trigger_ns,
+                                       trigger_source=trigger_source) or {"ok": True, "rig": action["rig"]}
+                if not result.get("ok"):
+                    self.mapping.bank, self.mapping.rig, self.mapping.direction = selection_before
         elif action["action"] == "block":
-            result = self.toggle_block(action["element"])
+            if via is None and self.timed_effect_toggle:
+                result = self.start_effect_toggle(action, cause, trigger_ns + SELECTION_WINDOW_NS)
+            else:
+                result = self.toggle_block(action["element"])
         elif action["action"] == "param":
-            result = self.drive_param(action)
+            result = self.drive_param(action, from_uart=via is None)
         else:
             result = {"ok": True}
         if self.mapping.is_trigger(kind, a, b):
-            source = via or SOURCES.get(event.get("source"), "unknown")
-            cause = {"source": source, "kind": kind, "a": a, "b": b,
-                     "label": cause_label(kind, a, b, source)}
-            if client:
-                cause["client"] = client
             self.publish("action", {"cause": cause, "action": action, "result": result})
             if self.hub is not None and action and action["action"] == "load" and result.get("ok"):
                 # The mapping has moved and the last status is up to a second old. Views are told the
@@ -923,26 +1129,269 @@ class Service:
             return result
         return None
 
-    def set_tuner(self, on, cause=None):
-        """Enter or leave the tuner — the pedal's bypass until there is a relay.
+    def momentary_input(self, event, via):
+        cc, source, epoch = event.get("a"), event.get("source"), event.get("input_session")
+        if via is not None or not event.get("scoped_input") or epoch is None or epoch != self.session.input_session:
+            raise EngineError("stale_input", "this hold needs a current UART input")
+        if source not in (1, 2, 3) or (source == 1 and cc == FOOTSWITCH_FIRST_CC):
+            raise EngineError("unavailable", "this input does not report a momentary edge")
+        return epoch, source, cc
 
-        On the loop. The tuner node a client mounts is what silences the rig; this is the
-        service's half, so a footswitch and every view agree on whether the tuner is up. While it
-        is up a footswitch press leaves it (see `on_event`), and `running.bypass` mirrors it.
-        """
+    def output_hold_edge(self, event, trigger_ns, via):
+        """A press owns one temporary route. A release can only end that physical press."""
+        try:
+            key = self.momentary_input(event, via)
+        except EngineError as exc:
+            return {"ok": False, "code": exc.code, "reason": exc.message}
+        down = event["b"] >= 64
+        if not down:
+            if self.output_hold is not None and self.output_hold[0] == key:
+                return self.release_output_hold()
+            return None
+        if self.output_hold is not None:
+            if self.output_hold[0] == key:
+                return None  # a repeated high MIDI CC is still the same hold
+            return {"ok": False, "code": "busy", "reason": "another switch holds the output route"}
+        state = self.output_bypass.public()
+        if "engine_run_id" not in state or state["render_route"] == "unknown":
+            return {"ok": False, "code": "unavailable", "reason": "the output route is unknown"}
+        token = uuid.uuid4().hex
+        result = self.set_output_bypass(None, hold=token, engine_run_id=state["engine_run_id"],
+                                        if_revision=state["revision"], deadline_ns=trigger_ns + SELECTION_WINDOW_NS)
+        if result.get("ok"):
+            self.output_hold = (key, token)
+        return result
+
+    def release_output_hold(self):
+        _, token = self.output_hold
+        self.output_hold = None
+        result = self.set_output_bypass(None, release=token)
+        if not result.get("ok") and result.get("code") != "stale_hold":
+            self.engine.close()  # the renderer releases a hold when its owner connection closes
+        return result
+
+    def expire_input_holds(self):
+        if self.output_hold is not None and self.output_hold[0][0] != self.session.input_session:
+            self.release_output_hold()
+        if self.effect_press is not None and self.effect_press.input_key[0] != self.session.input_session:
+            self.release_effect_hold()
+
+    def effect_hold_edge(self, event, trigger_ns, via, element):
+        try:
+            key = self.momentary_input(event, via)
+            if event["b"] < 64:
+                if self.effect_press is not None and self.effect_press.input_key == key:
+                    return self.release_effect_hold()
+                return None
+            if self.effect_press is not None:
+                if self.effect_press.input_key == key:
+                    return None
+                raise EngineError("busy", "another effect is held")
+            state = self.rig_state
+            if not state.load_id or type(state.seq) is not int:
+                raise EngineError("stale_target", "the playing preset is unknown")
+            token = uuid.uuid4().hex
+            reply = self.engine.effect_hold(hold=token, if_load=state.load_id, if_seq=state.seq, element=element,
+                                            deadline_ns=trigger_ns + SELECTION_WINDOW_NS)
+            self.effect_press = EffectPress(key, token, state.load_id, element)
+            return {"ok": True, **reply["effect_hold"]}
+        except EngineError as exc:
+            return {"ok": False, "code": exc.code, "reason": exc.message}
+
+    def release_effect_hold(self):
+        press, self.effect_press = self.effect_press, None
+        try:
+            reply = self.engine.effect_hold(release=press.token, if_load=press.load)
+            return {"ok": True, **reply["effect_hold"]}
+        except EngineError as exc:
+            if exc.code != "stale_hold":
+                self.engine.close()
+            return {"ok": False, "code": exc.code, "reason": exc.message}
+
+    def set_tuner(self, on, cause=None):
+        """Enter or leave the tuner. Its view can mount a meter and mute the rig."""
         on = bool(on)
         if on == self.tuner:
             return
         self.tuner = on
-        self.bypass = on
-        self.mapping.bypass = on
         self.state_key = None
-        event = {"on": on}
+        event = dict(self.tuner_state) if self.tuner_state is not None else {"on": on}
         if cause:
             event["cause"] = cause
         self.log(f"tuner {'on' if on else 'off'}" + (f" ({cause.get('source')})" if cause else ""))
         self.publish("tuner", event)
         self.publish_changes()
+
+    def observe_tuner(self, state, *, authoritative=False):
+        if state is None:
+            if authoritative and self.tuner_state is not None:
+                self.tuner_state = None
+                self.set_tuner(False)
+            return
+        previous = self.tuner_state
+        run = self.output_bypass.public().get("engine_run_id")
+        if run is None or state.get("engine_run_id") != run:
+            return
+        if previous and previous.get("engine_run_id") == run and state["revision"] < previous["revision"]:
+            return
+        self.tuner_state = state
+        changed = state["on"] != self.tuner
+        self.set_tuner(state["on"])
+        if not changed and previous != state:
+            self.publish("tuner", state)
+
+    def leave_tuner(self, trigger_ns):
+        deadline = trigger_ns + SELECTION_WINDOW_NS
+        remaining = (deadline - monotonic_raw_ns()) / 1e9
+        if remaining <= 0:
+            return {"ok": False, "code": "expired", "reason": "The tuner switch report is too old."}
+        state = self.rig_state
+        if state.load_id is None:
+            return {"ok": False, "code": "stale_load", "reason": "The playing pedal is unknown."}
+        try:
+            self.engine.start_tuner(on=False, muted=self.tuner_state["muted"], load=state.load_id,
+                                    seq=state.seq, deadline_ns=deadline, remaining=remaining)
+        except EngineError as exc:
+            return {"ok": False, "code": exc.code, "reason": exc.message}
+        return {"ok": True, "status": "queued"}
+
+    def observe_output_bypass(self, state, *, authoritative=False):
+        self.output_bypass.observe(state, authoritative=authoritative)
+        self.bypass = self.output_bypass.public()["active"] is True
+
+    def observe_effect_hold(self, state, *, authoritative=False):
+        if authoritative:
+            self.effect_hold_observed = state
+            return
+        if not state:
+            return
+        run = self.output_bypass.public().get("engine_run_id")
+        if run is None or state.get("load_id", "").rpartition(":")[0] != run:
+            return
+        outcomes = {"queued": 0, "held": 1, "releasing": 2, "released": 3, "stale_target": 3, "expired": 3}
+        before = self.effect_hold_observed
+        if before and (state["serial"], outcomes[state["status"]]) < (before["serial"], outcomes[before["status"]]):
+            return
+        self.effect_hold_observed = state
+
+    def set_output_bypass(self, on, **scope):
+        try:
+            latch_toggle = on is None and "hold" not in scope and "release" not in scope
+            state = self.engine.output_bypass(on, toggle=latch_toggle, **scope)
+        except EngineError as exc:
+            return {"ok": False, "code": exc.code, "reason": exc.message}
+        self.observe_output_bypass(state, authoritative=True)
+        self.state_key = None
+        self.publish_changes()
+        return {"ok": True, **self.output_bypass.public()}
+
+    def start_selection(self, action, position, cause, tag, deadline, *, trigger_ns=None, result=None):
+        name = action["rig"]
+        if self.library_write and name.casefold() in self.library_write.names:
+            return {"ok": False, "code": "library_busy", "rig": name,
+                    "message": "this preset is being changed"}
+        remaining = (deadline - monotonic_raw_ns()) / 1e9
+        if remaining <= 0:
+            return {"ok": False, "code": "expired", "rig": name, "message": "the selection trigger is too old"}
+        state = self.rig_state
+        if state.load_id is None or type(state.seq) is not int:
+            return {"ok": False, "code": "stale_load", "rig": name, "message": "the playing load is unknown"}
+        playing = self.status.get("rig_name")
+        if playing != state.name:
+            return {"ok": False, "code": "stale_load", "rig": name,
+                    "message": "the playing load is awaiting reconciliation"}
+        try:
+            working, guard = self.selection_candidate(name)
+            remaining = (deadline - monotonic_raw_ns()) / 1e9
+            if remaining <= 0:
+                raise EngineError("expired", "the selection trigger is too old")
+            identity = self.engine.start_selection(
+                f"{name}.json", load=state.load_id, seq=state.seq, deadline_ns=deadline, remaining=remaining,
+                tag=tag, trigger_ns=trigger_ns, trigger_source=cause["source"],
+                document=working.document if working is not None else None, **guard)
+        except EngineError as exc:
+            if exc.code == "edit_recovery_pending":
+                self.edit_feed.changed.set()
+            return {"ok": False, "code": exc.code, "rig": name, "message": exc.message}
+        now = time.monotonic()
+        self.selection = PendingSelection(identity, position, playing, cause, action, now,
+                                          now + max(0, (deadline - monotonic_raw_ns()) / 1e9)
+                                          + SELECTION_OUTCOME_GRACE_S, result, state.load_id)
+        return {"ok": True, "status": "queued", "rig": name}
+
+    def settle_selection(self, now, *, cancel=False):
+        """Observe the renderer or cancel a pending activation before changing bank context."""
+        selection = self.selection
+        if selection is None:
+            return True
+        if not cancel and now < selection.poll_at:
+            return False
+        try:
+            reply = self.engine.selection_outcome(selection.identity, cancel=cancel)
+        except EngineError as exc:
+            if exc.code != "stale_run" and (cancel or now < selection.forget_at):
+                selection.poll_at = time.monotonic() + SELECTION_POLL_S
+                return False
+            reply = {"status": "outcome_unknown", "message": exc.message}
+        if reply["status"] == "queued":
+            selection.poll_at = time.monotonic() + SELECTION_POLL_S
+            return False
+        self.selection = None
+        name = selection.action["rig"]
+        if reply["status"] == "applied":
+            self.mapping.bank, self.mapping.rig, self.mapping.direction = selection.position
+            self.status = dict(self.status, rig_name=name)
+            self.selection_projection = (name, reply["load_id"], selection.outgoing_load)
+            result = self.selected(f"{name}.json", selection.playing, reply)
+            result.update(load_id=reply["load_id"], seq=reply["seq"])
+        else:
+            result = {"ok": False, "rig": name, "code": reply["status"],
+                      "message": reply.get("message", reply["status"])}
+            if reply["status"] == "edit_recovery_pending":
+                self.edit_feed.changed.set()
+        self.publish("action", {"cause": selection.cause, "action": selection.action, "result": result})
+        if selection.result is not None:
+            selection.result.set_result(result)
+        if reply["status"] in ("applied", "outcome_unknown"):
+            self.poll_engine(now, refresh=False)
+        else:
+            self.publish_changes()
+        return True
+
+    def selection_context(self):
+        return (self.rig_state.load_id, self.bank_revision, self.mapping.bank, self.mapping.rig,
+                self.library.revision)
+
+    def publish_selection_offer(self, now):
+        if not self.timed_selection or now < self.selection_offer_at:
+            return
+        self.selection_offer_at = now + SELECTION_OFFER_INTERVAL_S
+        raw_now = monotonic_raw_ns()
+        self.selection_offers = {token: offer for token, offer in self.selection_offers.items()
+                                 if raw_now < offer.deadline_ns}
+        state = self.rig_state
+        if (self.selection is not None or self.engine_down or not state.load_id
+                or state.name != self.status.get("rig_name") or not self.library_changes.empty()):
+            return
+        token = uuid.uuid4().hex
+        self.selection_offers[token] = SelectionOffer(self.selection_context(), raw_now + SELECTION_WINDOW_NS)
+        self.publish("selection", {"permit": token, "load_id": state.load_id, "bank_revision": self.bank_revision,
+                                   "ttl_ms": SELECTION_WINDOW_NS // 1_000_000})
+
+    def selection_candidate(self, name):
+        if "edit_recall" not in (hello := self.engine.hello() or {}).get("features", []):
+            return self.preset_writer.pending(name)[0], {}
+        # Take any page already delivered, without waiting for the reader or writer.
+        self.follow_retained_edits(publish_state=False)
+        working, _ = self.preset_writer.pending(name)
+        run = hello["engine_run_id"]
+        recall = {"engine_run_id": run, "identity_key": resume_mod.PRESET_ID_KEY}
+        position = working.history.get("edit_position") if working is not None else None
+        if position and position["engine_run_id"] == run:
+            identity = position["preset_id"]
+            scope = f"{identity}:{running_mod.edit_basis(working.document)}"
+            recall.update(working_scope=scope, through=position["position"])
+        return working, {"edit_recall": recall}
 
     def load_rig(self, name, tag="load", trigger_ns=None, trigger_source=None):
         """Make a rig audible, with `rig.switch`: a handover if the engine holds it warm, a
@@ -966,7 +1415,13 @@ class Service:
         refuse a rig, and it refuses the publish if it cannot play it.
         """
         rig = name if name.endswith(".json") else f"{name}.json"
-        verdict = self.cost.verdict(rig[:-len(".json")])
+        name = rig[:-len(".json")]
+        if self.library_write and name.casefold() in self.library_write.names:
+            return {"ok": False, "rig": name, "code": "library_busy", "message": "this preset is being changed"}
+        state = self.rig_state
+        if state.name == name and self.save_due is not None:
+            self.save_now()
+        verdict = self.cost.verdict(name)
         if not playable_verdict(verdict):
             why = verdict.get("verdict") or "unusable"
             self.log(f"not loading {rig}: the engine says {why} (cost {verdict.get('cost')} "
@@ -976,24 +1431,39 @@ class Service:
         # What the engine is playing before this switch, which is also what a warm switch leaves
         # in the warm set (its reply does not say, and the warm set would compile it again).
         playing = self.status.get("rig_name") if isinstance(self.status, dict) else None
+        guard = {}
         try:
+            # An engine can still hold edits from the previous service process, before this
+            # instance has finished subscribing or started its reader.
+            working, guard = self.selection_candidate(name)
             switch_kwargs = {"tag": tag}
             if trigger_ns is not None:
                 switch_kwargs["trigger_ns"] = trigger_ns
             if trigger_source:
                 switch_kwargs["trigger_source"] = trigger_source
-            reply = self.engine.rig_switch(rig, **switch_kwargs)
+            if working is None:
+                reply = self.engine.rig_switch(rig, **switch_kwargs, **guard)
+            else:
+                self.engine.rig_activate(working.document, tag=tag, if_load=state.load_id, **guard)
+                reply = {"switched": "cold", "reason": "working preset"}
         except EngineError as exc:
             if exc.code != "warm_disabled":
+                if exc.code == "edit_recovery_pending":
+                    self.edit_feed.changed.set()
                 self.log(f"rig.switch {rig} refused: {exc.code}: {exc.message}")
                 return {"ok": False, "rig": rig[:-len(".json")], "code": exc.code, "message": exc.message}
             try:
-                self.engine.rig_load(rig, tag=tag)
+                self.engine.rig_load(rig, tag=tag, **guard)
             except EngineError as exc:
+                if exc.code == "edit_recovery_pending":
+                    self.edit_feed.changed.set()
                 self.log(f"rig.load {rig} refused: {exc.code}: {exc.message}")
                 return {"ok": False, "rig": rig[:-len(".json")], "code": exc.code, "message": exc.message}
             self.log(f"loading {rig}: warming is off on this device, so there is no switch")
             reply = None
+        return self.selected(rig, playing, reply)
+
+    def selected(self, rig, playing, reply):
         if reply is not None:
             how = reply.get("switched") if isinstance(reply, dict) else None
             reason = reply.get("reason") if isinstance(reply, dict) else None
@@ -1035,6 +1505,8 @@ class Service:
             # come before the log line that reads it.
             self.cost.lost()
             self.warm.lost()
+            self.output_bypass.lose()
+            self.bypass = False
             if not self.engine_down:
                 self.log(f"engine status failed: {exc.code}: {exc.message}; "
                          f"the bank's verdicts are dropped until it answers again")
@@ -1049,11 +1521,15 @@ class Service:
             self.log("engine recovered: the bank's verdicts are being asked for again")
         recovered = self.engine_down
         self.engine_down = False
+        self.observe_output_bypass(self.status.get("output_bypass"), authoritative=True)
+        self.observe_effect_hold(self.status.get("effect_hold"), authoritative=True)
+        self.observe_tuner(self.status.get("tuner"), authoritative=True)
         self.follow_scan(recovered)
         name = self.status.get("rig_name") or ""
-        if name:
-            index = self.mapping.note_rig(name)
-            if index != self.mapping.rig:
+        if name and self.selection is None:
+            previous_index = self.mapping.rig
+            self.mapping.note_rig(name)
+            if previous_index != self.mapping.rig:
                 self.positions_at = now
         # Cost the bank through the engine (P5, D9). Not every second: `RigCost` says what
         # actually invalidates a verdict, and sweeps only the rigs that need asking.
@@ -1065,13 +1541,21 @@ class Service:
             # the engine holds warm — a poll is when the service learns it, and the policy is
             # written so that asking about the same rig twice costs nothing.
             self.warm.tick(self.mapping, now, self.status)
-        # Milliseconds: the settle window is in ms, and passing seconds here would make it
-        # 2000 seconds, which is a save that never happens (found by the local smoke test).
-        self.resume.tick(int(now * 1000), self.status)
-        if self.hub is not None and self.engine_protocol is None:
+        state = self.rig_state
+        source = resume_mod.PlaybackSource(state.name, state.load_id, state.seq,
+                                          tuple((*key, why) for key, why in sorted(state.overlay.items())),
+                                          classified=(state.recovery != "unverified"
+                                                      and running_mod.UNVERIFIED not in state.overlay.values()))
+        self.resume.tick(int(now * 1000), source)
+        if self.hub is not None:
             try:
                 # The answer this connection was authenticated with, so no round trip.
-                self.engine_protocol = (self.engine.hello() or {}).get("protocol")
+                hello = self.engine.hello() or {}
+                self.engine_protocol = hello.get("protocol")
+                features = hello.get("features", [])
+                self.timed_selection = "live_selection" in features
+                self.timed_history = "live_history" in features and self.cfg.autosave
+                self.timed_effect_toggle = "live_effect_toggle" in features
             except EngineError:
                 pass
         self.publish_changes()
@@ -1190,6 +1674,7 @@ class Service:
                      "verdicts": self.cost.status(),
                      "verdict_max_age_s": COST_POLL_S},
             "bypass": self.bypass,
+            "output_bypass": self.output_bypass.public(),
             "tuner": self.tuner,
             "http": self.http.stats(),
             "library": self.files.counts(),
@@ -1203,18 +1688,17 @@ class Service:
 
         The body is `{"kind": N, "a": A, "b": B}` — the fields the UART reader puts in an event,
         with `kind` as the number the protocol numbers it (`docs/uart-protocol.md`). It goes
-        straight to `on_event`, so an event that arrives here and one that arrives on the wire are
-        indistinguishable to everything downstream: the mapping tables decide, and the engine is
-        asked for a switch or a load exactly as it would be for a press.
+        straight to `on_event`, where the same mapping tables decide the action. Mapped parameter
+        samples from UART get physical takeover priority.
 
         The call to the engine happens on the loop (`on_loop`), and the reply carries what happened.
         A `Pedal-Client` header names who asked, in the `action` event views are told.
 
-        This is the bench's surface (T7's service half, T8's press storm) and a UI's: a rig step
-        from a panel is the same event a footswitch sends, which is the point of D2 making the two
-        identical. It is authenticated like every other route, and a body that is not an event is
-        refused rather than guessed at.
+        In compatibility mode the bench and older clients can send the same rig-step shape as a
+        footswitch (D2). The route requires authentication and a valid event body.
         """
+        if self.cfg.require_guarded_http:
+            return 409, {"code": "unsupported", "error": "The legacy event API is disabled. Use guarded control."}
         try:
             event = json.loads(request.body or b"{}")
         except (ValueError, AttributeError):
@@ -1225,7 +1709,7 @@ class Service:
         try:
             result = self.on_loop(lambda: self.on_event(event, client=client, via="http"))
         except LoopUnavailable as exc:
-            return 503, {"error": str(exc)}
+            return exc.response()
         return 200, {"ok": True, "kind": event["kind"], "result": result}
 
     def handle_shoot_slate(self, request):
@@ -1255,22 +1739,55 @@ class Service:
         try:
             t_ns, pico_sent, mark = self.on_loop(fire)
         except LoopUnavailable as exc:
-            return 503, {"error": str(exc)}
+            return exc.response()
         return 200, {"ok": True, "label": label, "t_ns": t_ns, "duration_ms": duration_ms,
                      "pico_sent": pico_sent, "mark": mark}
 
-    # ------------------------------------------------------------------ the tuner
+    # ------------------------------------------------------------------ playback route and tuner
+    def handle_bypass(self, request):
+        try:
+            if request.method == "GET":
+                return 200, self.on_loop(self.output_bypass.offer)
+            payload = json.loads(request.body or b"{}")
+            on, permit = payload.get("on"), payload.get("permit")
+            if not isinstance(on, bool) or not isinstance(permit, str):
+                return 400, {"error": "expected a boolean 'on' and a bypass permit"}
+
+            def write():
+                scope = self.output_bypass.claim(permit)
+                if scope is None:
+                    return 409, {"ok": False, "code": "expired"}
+                result = self.set_output_bypass(on, **scope)
+                cause = {"source": "app", "kind": "bypass_set", "label": "bypass"}
+                client = request.headers.get("pedal-client")
+                if client:
+                    cause["client"] = client
+                self.publish("action", {"cause": cause, "action": {"action": "bypass", "on": on}, "result": result})
+                return (202 if result["ok"] else 409), result
+
+            return self.on_loop(write, wait=OFFER_NS / 1e9)
+        except (ValueError, AttributeError):
+            return 400, {"error": "expected a boolean 'on' and a bypass permit"}
+        except EngineError as exc:
+            return 503, {"error": exc.message, "code": exc.code}
+        except LoopUnavailable as exc:
+            return exc.response()
+
     def handle_tuner(self, request):
-        """`GET /tuner` and `PUT /tuner`: the pedal's bypass-until-there-is-a-relay.
+        """`GET /tuner` and `PUT /tuner`: the shared tuner view.
 
         The view that mounts the tuner node is a client, not the service; this is the service's
-        half of the state, so a footswitch hold and every view agree. `PUT {"on": bool}` is what
+        half of the state, so every view agrees. `PUT {"on": bool}` is what
         rigpa sends when the tuner view opens or closes, and what a bench test can send. The
         tuner event goes to every view, including the client that asked; a client that is
         already where it asked to be ignores it.
         """
         if request.method != "PUT":
+            if self.tuner_state is not None:
+                return 200, {**self.tuner_state, "stale": self.engine_down}
             return 200, {"on": self.tuner}
+        if self.cfg.require_guarded_http or self.tuner_state is not None:
+            return 409, {"code": "unsupported", "error": "The pedal tuner requires a guarded engine request."}
         try:
             on = json.loads(request.body or b"{}").get("on")
         except (ValueError, AttributeError):
@@ -1284,7 +1801,7 @@ class Service:
         try:
             self.on_loop(lambda: self.set_tuner(on, cause=cause))
         except LoopUnavailable as exc:
-            return 503, {"error": str(exc)}
+            return exc.response()
         return 200, {"on": self.tuner}
 
     # ------------------------------------------------------------------ who this is, and what changed
@@ -1302,7 +1819,7 @@ class Service:
                 return 500, {"error": f"could not save the name: {exc.strerror}"}
             self.log(f"this pedal is now called '{self.identity.name}'")
             self.publish("pedal", self.pedal_public())
-        return 200, {"id": self.identity.id, "name": self.identity.name, "api": API, "service": VERSION,
+        return 200, {**self.pedal_public(), "service": VERSION,
                      "engine": {"port": self.cfg.engine_port, "protocol": self.engine_protocol},
                      "http": {"port": self.http.port}}
 
@@ -1325,6 +1842,18 @@ class Service:
             except queue.Empty:
                 break
             if kind == "frame":
+                if value.get("event") == "engine.state":
+                    self.observe_output_bypass(value.get("output_bypass"))
+                    self.observe_effect_hold(value.get("effect_hold"))
+                    self.observe_tuner(value.get("tuner"))
+                    continue
+                if value.get("event") == "engine.tuner":
+                    self.observe_tuner(value.get("tuner"))
+                    continue
+                if "edit_position" in value or (
+                        value.get("event") == "rig.params" and any("edit_position" in param
+                                                                  for param in value.get("values") or ())):
+                    self.edit_feed.changed.set()
                 # A rig going means its last edit has to be saved now, while it can still be named.
                 if value.get("event") == "rig.replaced" and (value.get("why") in running_mod.LOADS
                                                               or value.get("name") != self.rig_state.name):
@@ -1341,79 +1870,237 @@ class Service:
         except EngineError as exc:
             self.log(f"could not read the engine's rig: {exc.code}: {exc.message}")
             return
+        if reply.get("edit_feed"):
+            self.edit_feed.start()
         document = reply.get("document")
         if not isinstance(document, dict):
             return
         name = document.get("name")
         if not self.followed:
             self.followed = True
-            self.note_change(self.first_look(document, name, reply.get("seq")), now)
-            return
-        if name != self.rig_state.name:
+            self.note_change(self.first_look(document, name, reply.get("seq"), reply.get("load_id"),
+                                             reply.get("rig")), now)
+        else:
             self.save_now()
-        self.note_change(self.rig_state.catch_up(document, name, reply.get("seq")), now)
+            self.note_change(self.rig_state.catch_up(document, name, reply.get("seq"), reply.get("load_id")), now)
+        if type(position := (reply.get("edit_feed") or {}).get("load_position")) is int:
+            self.rig_state.retained_seen = max(self.rig_state.retained_seen, position)
 
-    def first_look(self, document, name, seq):
-        path = os.path.join(self.cfg.state_root, "resume.json")
-        record = mapping_mod.load_json(path, self.log)
-        last = mapping_mod.load_json(os.path.join(self.cfg.rigs_root, "last.json"), self.log)
-        trusted = None
-        if isinstance(record, dict) and isinstance(last, dict):
-            text = resume_mod.canonical(last)
-            if record.get("hash") == hashlib.sha256(text.encode()).hexdigest():
-                trusted = record
-        change = self.rig_state.start(document, name, seq, self.stored_document(name) if name else None, last, trusted)
-        self.log(f"following '{name}' from seq {seq}: "
-                 f"{len(self.rig_state.overlay)} values are a performance"
-                 + ("" if trusted else " (no record of the last save to trust)"))
+    def first_look(self, document, name, seq, load_id=None, path=None):
+        last, record, mode = self.resume.read()
+        boot_projection = isinstance(path, str) and os.path.basename(path) == "last.json"
+        same_revision = (record is not None and load_id is not None
+                         and (record.get("load_id"), record.get("seq")) == (load_id, seq))
+        trusted = record if mode in ("checkpoint", "legacy") and (boot_projection or same_revision) else None
+        if not boot_projection and not same_revision:
+            mode = None
+        change = self.rig_state.start(document, name, seq, self.stored_document(name) if name else None,
+                                      last, trusted, load_id=load_id, mode=mode)
+        self.log(f"following '{name}' from seq {seq}: recovery {self.rig_state.recovery}")
         return change
 
     def note_change(self, change, now):
-        self.history.use(self.rig_state.name if self.rig_state.in_library else None)
+        name = self.rig_state.name if self.rig_state.in_library else None
+        if name is not None and (change.kind == "load" or self.history.rig != name):
+            self.preset_version = self.library.version(name)
+        if change.kind == "load":
+            self.history.close()
+        if self.history.rig != name:
+            pending, _ = self.preset_writer.pending(name)
+            self.history.use(name, pending.history if pending is not None else None)
+            self.publish_history()
         if change.kind == "edit":
+            self.fence_legacy_edit()
             self.history.note(change.before, copy.deepcopy(self.rig_state.stored), change.keys,
                               change.client, change.gesture)
             self.save_due = now + AUTOSAVE_AFTER_S
-            self.publish("history", dict({"rig": self.rig_state.name}, **self.history.counts()))
+            self.publish_history()
+
+    def fence_legacy_edit(self):
+        """An older retained record cannot overwrite an edit already made by another path."""
+        state = self.rig_state
+        if self.edit_feed.thread is not None and state.load_id:
+            self.history.legacy_sequence = [state.load_id.partition(":")[0], state.seq]
+
+    def follow_retained_edits(self, *, publish_state=True):
+        if self.edit_page is not None:
+            return
+        try:
+            self.edit_page = page = self.edit_feed.pages.get_nowait()
+        except queue.Empty:
+            return
+        work = {}
+        history_result = None
+        pending = self.history_pending
+        state = self.rig_state
+        for record in page.records:
+            identity, basis = edit_mod.preset_scope(record)
+            base = page.bases.get(identity)
+            if not self.cfg.autosave:
+                self.classify_retained(record, "preset autosave is disabled")
+                continue
+            if base is None:
+                self.classify_retained(record, "the preset identity is missing, deleted, or ambiguous")
+                continue
+            name, version, baseline, document, snapshot = base
+            if self.library.version(name) != version:
+                self.retry_edit_page()
+                return
+            if edit_mod.covers(snapshot.get("edit_position"), page.run, identity, record["position"]):
+                continue  # already durable, even when an earlier acknowledgement was lost
+            if identity not in work:
+                active = (state.in_library and state.name == name and state.stored is not None
+                          and self.preset_version == version and self.history.rig == name)
+                history = history_mod.History(self.history.root, log=self.log)
+                if active:
+                    document, snapshot = state.stored, self.history.snapshot()
+                    baseline = None
+                else:
+                    pending, _ = self.preset_writer.pending(name)
+                    if pending is not None:
+                        document, snapshot = pending.document, pending.history
+                        baseline = pending.baseline
+                history.use(name, snapshot)
+                document = running_mod._document_form(document)
+                work[identity] = edit_mod.WorkingPreset(name, version, document, history, active, set(),
+                                                       running_mod.edit_basis(document), baseline)
+            result = work[identity].apply(page.run, record, identity, basis)
+            if result is not None:
+                self.classify_retained(record, result)
+            if (pending is not None and (page.run, record["connection"], record["request"]) ==
+                    (pending.identity["engine_run_id"], pending.identity["connection"], pending.identity["request"])):
+                history_result = (record, identity, result)
+
+        for identity, revision in work.items():
+            if revision.load_id is None:
+                continue
+            snapshot = revision.history.snapshot()
+            if revision.active:
+                state.take_retained_preset(revision.document, revision.keys, revision.structural)
+                self.history = revision.history
+                self.save_due = None
+                self.publish_history()
+            self.edit_waiting[identity] = snapshot["edit_position"]["position"]
+            self.preset_writer.submit(PresetRevision(revision.name, revision.version, revision.load_id,
+                                                    revision.seq, revision.document, snapshot, identity,
+                                                    baseline=revision.baseline))
+        self.finish_edit_page()
+        if history_result is not None:
+            record, identity, error = history_result
+            if error is not None:
+                self.finish_history_step(504, {"code": "history_recovery_required", "error": error})
+            else:
+                revision = work[identity]
+                self.finish_history_step(200, {"status": "applied", "rig": revision.name, "seq": record["seq"],
+                                               "load_id": record["load_id"], "persistence": "pending",
+                                               **revision.history.counts()})
+        if publish_state:
+            self.publish_changes()
+
+    def classify_retained(self, record, reason):
+        self.edit_unresolved.append({"position": record["position"], "rig": record.get("rig"),
+                                     "load_id": record.get("load_id"), "request": record["request"],
+                                     "connection": record["connection"], "reason": reason})
+
+    def retry_edit_page(self):
+        self.edit_feed.finish(self.edit_page, None)
+        self.edit_page, self.edit_waiting, self.edit_unresolved = None, {}, []
+
+    def finish_edit_page(self):
+        if self.edit_page is None or self.edit_waiting:
+            return
+        state = self.rig_state
+        for record in self.edit_page.records:
+            if record["load_id"] == state.load_id:
+                state.retained_covered = max(state.retained_covered, record["position"])
+        for row in self.edit_unresolved:
+            if row["rig"] == state.name:
+                state.recovery = "unverified"
+            self.publish("edit_recovery", row)
+        self.edit_feed.finish(self.edit_page, self.edit_unresolved)
+        self.edit_page, self.edit_unresolved = None, []
 
     def save_now(self):
-        """Write the stored document, if there is one to write and it differs from the file."""
+        """Hand the latest working revision and matching history to the storage worker."""
+        dirty = self.save_due is not None
         self.save_due = None
         state = self.rig_state
-        if not self.cfg.autosave or not state.savable():
+        if not dirty or not self.cfg.autosave or not state.savable():
             return
-        try:
-            on_card = self.library.get(state.name)
-        except library_mod.LibraryError:
-            on_card = None
-        if on_card is not None and resume_mod.canonical(on_card) == resume_mod.canonical(state.stored):
-            return
-        try:
-            self.library.put(state.name, state.as_text().encode("utf-8"))
-            self.history.save()
-        except (library_mod.LibraryError, OSError) as exc:
-            self.log(f"could not save '{state.name}': {exc}")
-            return
-        self.cost.invalidate(state.name)
-        self.log(f"saved rig '{state.name}'")
-        self.publish("saved", {"rig": state.name, "seq": state.seq})
+        position = self.history.edit_position
+        self.preset_writer.submit(PresetRevision(state.name, self.preset_version, state.load_id, state.seq,
+                                                copy.deepcopy(state.stored), self.history.snapshot(),
+                                                position.get("preset_id") if position else None))
 
-    def write_resume_record(self, text):
-        """`state/resume.json`: the hash of what `last.json` holds, and which values in it are a performance."""
-        if not self.followed:
-            return
-        record = self.rig_state.resume_record(text)
-        record["hash"] = hashlib.sha256(text.encode()).hexdigest()
-        body = json.dumps(record, indent=1) + "\n"
-        if body == self.resume_written:
-            return
-        try:
-            resume_mod.write_atomic_plain(os.path.join(self.cfg.state_root, "resume.json"), body)
-            self.resume_written = body
-        except OSError as exc:
-            self.log(f"could not save resume.json: {exc}")
+    def publish_preset_writes(self):
+        while True:
+            try:
+                kind, revision, error = self.preset_writer.results.get_nowait()
+            except queue.Empty:
+                return
+            through = self.edit_waiting.get(revision.preset_id)
+            if through is not None and self.edit_page is not None:
+                if kind == "stale" or revision.version != self.library.version(revision.name):
+                    self.retry_edit_page()
+                elif kind == "saved" and edit_mod.covers(revision.history.get("edit_position"),
+                                                         self.edit_page.run, revision.preset_id, through):
+                    del self.edit_waiting[revision.preset_id]
+                    self.finish_edit_page()
+            if kind == "stale":
+                continue
+            if revision.version != self.library.version(revision.name):
+                continue
+            payload = revision.event()
+            if kind == "saved":
+                self.cost.invalidate(revision.name)
+                self.log(f"saved rig '{revision.name}'")
+            else:
+                self.log(f"could not save '{revision.name}': {error}; will retry while running")
+                payload["error"] = "preset and undo history could not be committed"
+            self.publish(kind, payload)
 
-    # What a press or a CC does to the running document: a performance, so neither is saved.
+    def start_effect_toggle(self, action, cause, deadline_ns):
+        if self.effect_toggle_pending is not None:
+            self.poll_effect_toggle(time.monotonic())
+        if self.effect_toggle_pending is not None:
+            return {"ok": False, "code": "busy", "reason": "the previous effect switch is awaiting confirmation"}
+        element = action["element"]
+        state = self.rig_state
+        if state.load_id is None or type(state.seq) is not int:
+            return {"ok": False, "code": "stale_load", "reason": "the playing load is unknown"}
+        remaining = (deadline_ns - monotonic_raw_ns()) / 1e9
+        if remaining <= 0:
+            return {"ok": False, "code": "expired", "reason": "the physical switch report is too old"}
+        try:
+            identity = self.engine.start_effect_toggle(element, load=state.load_id, seq=state.seq,
+                                                       deadline_ns=deadline_ns, remaining=remaining)
+        except EngineError as exc:
+            return {"ok": False, "code": exc.code, "reason": exc.message}
+        now = time.monotonic()
+        self.effect_toggle_pending = PendingEffectToggle(identity, cause, action, now,
+                                                         now + remaining + SELECTION_OUTCOME_GRACE_S)
+        return {"ok": True, "status": "queued", "element": element}
+
+    def poll_effect_toggle(self, now):
+        pending = self.effect_toggle_pending
+        if pending is None or now < pending.poll_at:
+            return
+        pending.poll_at = min(pending.forget_at, now + SELECTION_POLL_S)
+        try:
+            result = self.engine.live_outcome(pending.identity)
+        except EngineError as exc:
+            if exc.code != "stale_run" and now < pending.forget_at:
+                return
+            result = {"status": "outcome_unknown", "message": "could not confirm the effect switch"}
+        if result["status"] == "queued":
+            if now < pending.forget_at:
+                return
+            result = {"status": "outcome_unknown", "message": "could not confirm the effect switch"}
+        self.effect_toggle_pending = None
+        self.publish("action", {"cause": pending.cause, "action": pending.action,
+                                "result": {**result, "ok": result["status"] == "applied"}})
+
+    # Compatibility for an older engine or the legacy HTTP injection route.
     def toggle_block(self, element):
         state = self.rig_state
         if state.document is None:
@@ -1429,14 +2116,14 @@ class Service:
         try:
             for chain, nodes in by_chain.items():
                 self.engine.rig_patch([{"op": "bypass", "node": node["id"], "bypass": on} for node in nodes],
-                                      chain=chain or None, tag="perf:block")
+                                      chain=chain or None, tag="perf:block", if_load=state.load_id)
         except EngineError as exc:
             self.log(f"could not toggle block '{element}': {exc.code}: {exc.message}")
             return {"ok": False, "reason": exc.message}
         return {"ok": True, "element": element, "bypass": on}
 
-    def drive_param(self, action):
-        """A CC's value for one parameter. Sent from the loop at most every `PARAM_INTERVAL_S`."""
+    def drive_param(self, action, from_uart=False):
+        """Coalesce pending CC values for their target and load."""
         state = self.rig_state
         node_id = f"{action.get('element')}-{action.get('slot')}"
         nodes = running_mod.nodes_of(state.document) if state.document else {}
@@ -1452,69 +2139,269 @@ class Service:
             return {"ok": False, "reason": f"'{action.get('param')}' has no range"}
         amount = max(0, min(127, int(action["value"]))) / 127
         value = low * (high / low) ** amount if schema.get("scale") == "log" and low > 0 else low + (high - low) * amount
-        self.params_pending[(where[0], where[1], action["param"])] = value
+        key = (state.load_id, where[0], where[1], action["param"])
+        if from_uart or not self.params_pending.get(key, (None, False))[1]:
+            self.params_pending[key] = (value, from_uart)
         return {"ok": True}
 
     def send_params(self, now):
-        if not self.params_pending or now - self.params_sent_at < PARAM_INTERVAL_S:
+        if not self.params_pending:
             return
-        pending, self.params_pending = self.params_pending, {}
-        self.params_sent_at = now
+        send_http = now - self.params_sent_at >= PARAM_INTERVAL_S
         by_chain = {}
-        for (chain, node, param), value in pending.items():
-            by_chain.setdefault(chain, []).append({"op": "set_param", "node": node, "param": param, "value": value})
-        for chain, ops in by_chain.items():
+        load_id = self.rig_state.load_id
+        for key, (value, from_uart) in list(self.params_pending.items()):
+            target_load, chain, node, param = key
+            if target_load != load_id:
+                del self.params_pending[key]
+                continue
+            if from_uart or send_http:
+                del self.params_pending[key]
+                by_chain.setdefault((from_uart, chain), []).append(
+                    {"op": "set_param", "node": node, "param": param, "value": value})
+        if any(not from_uart for from_uart, _ in by_chain):
+            self.params_sent_at = now
+        for (from_uart, chain), ops in sorted(by_chain.items(), key=lambda item: not item[0][0]):
             try:
-                self.engine.rig_patch(ops, chain=chain or None, tag="perf:param")
+                if from_uart:
+                    self.engine.physical_params(ops, chain=chain or None, if_load=load_id)
+                else:
+                    self.engine.rig_patch(ops, chain=chain or None, tag="perf:param", if_load=load_id)
             except EngineError as exc:
                 self.log(f"could not drive a parameter: {exc.code}: {exc.message}")
 
     # ------------------------------------------------------------------ the rig's routes
     def running_public(self):
         state = self.rig_state
+        pending, error = self.preset_writer.pending(state.name)
         return dict({"rig": state.name, "in_library": state.in_library, "modified": state.modified,
-                     "performance": state.performance(), "seq": state.seq}, **self.history.counts())
+                     "performance": state.performance(), "seq": state.seq, "load_id": state.load_id,
+                     "effect_hold": self.effect_hold_now(state.load_id),
+                     "recovery": state.recovery,
+                     "selection_pending": self.selection is not None,
+                     "save_pending": self.cfg.autosave and (self.save_due is not None or pending is not None
+                                                            or state.retained_seen > state.retained_covered),
+                     "save_failed": error is not None},
+                    **self.history_feedback())
+
+    def history_head(self):
+        return f"{self.history_epoch}:{self.preset_version}:{self.history.revision}"
+
+    def history_feedback(self):
+        state = self.rig_state
+        return {"rig": state.name, "load_id": state.load_id, "seq": state.seq,
+                "history_head": self.history_head(), "history_pending": self.history_pending is not None,
+                **self.history.counts()}
+
+    def publish_history(self):
+        self.publish("history", self.history_feedback())
 
     def handle_running(self, request):
         if request.method == "GET":
             return 200, self.on_loop(self.running_public)
         try:
-            rig = json.loads(request.body or b"{}").get("rig")
+            body = json.loads(request.body or b"{}")
+            rig = body.get("rig")
         except (ValueError, AttributeError):
             return 400, {"error": 'the body is {"rig": "<name>"}'}
         client = request.headers.get("pedal-client")
         try:
+            if "permit" in body:
+                permit, load, intent = body.get("permit"), body.get("if_load"), body.get("intent")
+                if not all(isinstance(value, str) and 0 < len(value) <= 128 for value in (rig, permit, load, intent)):
+                    return 400, {"error": "expected a rig name, permit, if_load and intent"}
+                result = concurrent.futures.Future()
+                status, reply = self.on_loop(lambda: self.play_timed(rig, client, permit, load, intent, result),
+                                             wait=SELECTION_WINDOW_NS / 1e9)
+                if status != 202:
+                    return status, reply
+                try:
+                    reply = result.result(timeout=SELECTION_WINDOW_NS / 1e9 + SELECTION_OUTCOME_GRACE_S + 0.05)
+                except concurrent.futures.TimeoutError:
+                    return 504, {"code": "outcome_unknown", "error": "could not confirm the selection"}
+                if reply.get("ok"):
+                    return 200, reply
+                return 409, {**reply, "error": reply["message"]}
+            if self.cfg.require_guarded_http:
+                return 409, {"code": "unsupported", "error": "Selection requires a current permit and load."}
             return self.on_loop(lambda: self.play(rig, client))
         except LoopUnavailable as exc:
-            return 503, {"error": str(exc)}
+            return exc.response()
+
+    def play_timed(self, rig, client, token, load, intent, result):
+        offer, refused = self.claim_selection_offer(token, load, intent)
+        if refused:
+            return 409, {**refused, "error": refused["message"]}
+        if self.selection is not None:
+            return 409, {"code": "selection_pending", "error": "awaiting the preceding selection"}
+        if rig not in self.library.names():
+            return 404, {"error": f"no rig named '{rig}'"}
+        reply = self.select_named(rig, client, offer.deadline_ns, result)
+        if not reply.get("ok"):
+            return 409, {**reply, "error": reply["message"]}
+        return 202, reply
+
+    def claim_selection_offer(self, token, load, intent):
+        offer = self.selection_offers.get(token)
+        if not self.timed_selection or offer is None or monotonic_raw_ns() >= offer.deadline_ns:
+            return None, {"code": "expired", "message": "the selection permit has expired"}
+        if load != offer.context[0] or offer.context != self.selection_context() or not self.library_changes.empty():
+            return None, {"code": "stale_selection", "message": "the preset selection context changed"}
+        if intent in offer.requests:
+            return None, {"code": "duplicate_intent", "message": "the selection request was already received"}
+        if len(offer.requests) >= 16:
+            return None, {"code": "selection_busy", "message": "too many requests for this selection permit"}
+        offer.requests.add(intent)
+        return offer, None
+
+    def select_named(self, rig, client, deadline, result, *, tag="load:app"):
+        candidate = copy.copy(self.mapping)
+        action = candidate._by_name(rig)
+        if action is None:
+            return {"ok": False, "code": "preset_unusable", "message": f"'{rig}' can't play"}
+        position = candidate.bank, candidate.rig, candidate.direction
+        cause = {"source": "app", "kind": "rig_select", "label": "app"}
+        if client:
+            cause["client"] = client
+        return self.start_selection(action, position, cause, tag, deadline, result=result)
 
     def play(self, rig, client=None):
         """An app picking a rig: the footswitch's path, with the cause "app"."""
+        if self.selection is not None:
+            return 409, {"error": "awaiting the preceding selection", "code": "selection_pending"}
         if not isinstance(rig, str) or rig not in self.library.names():
             return 404, {"error": f"no rig named '{rig}'"}
         if not playable_verdict(self.cost.verdict(rig)):
             return 409, {"error": f"the engine says this rig is over what it can play"}
+        selection_before = self.mapping.bank, self.mapping.rig
         action = self.mapping._by_name(rig)
         if action is None:
             return 409, {"error": f"'{rig}' can't play"}
         result = self.load_rig(rig, "load:app") or {"ok": True, "rig": rig}
+        if not result.get("ok"):
+            self.mapping.bank, self.mapping.rig = selection_before
         cause = {"source": "app", "kind": "rig_select", "label": "app"}
         if client:
             cause["client"] = client
         self.publish("action", {"cause": cause, "action": action, "result": result})
         self.poll_engine(time.monotonic(), refresh=False)
         self.publish_changes()
+        if result.get("code") in ("edit_recovery_pending", "outcome_unknown"):
+            return 409, {**result, "error": result["message"]}
         return (200 if result.get("ok") else 409), result
 
     def handle_undo(self, request):
         forwards = request.path == "/redo"
         try:
-            return self.on_loop(lambda: self.step_history(forwards))
+            body = json.loads(request.body or b"{}")
+            if_load, if_seq = body.get("if_load"), body.get("if_seq")
+        except (ValueError, AttributeError):
+            return 400, {"error": "expected an object with optional if_load and if_seq"}
+        if ((if_load is not None and not isinstance(if_load, str))
+                or (if_seq is not None and (type(if_seq) is not int or if_seq < 0))):
+            return 400, {"error": "expected a load ID string and a nonnegative sequence"}
+        try:
+            if "if_history" in body or "permit" in body:
+                head, permit, intent = body.get("if_history"), body.get("permit"), body.get("intent")
+                if (type(if_seq) is not int or not all(isinstance(value, str) and 0 < len(value) <= 128
+                        for value in (if_load, head, permit, intent))):
+                    return 400, {"error": "expected if_load, if_seq, if_history, permit and intent"}
+                result = concurrent.futures.Future()
+                status, reply = self.on_loop(
+                    lambda: self.start_history(forwards, if_load, if_seq, head, permit, intent, result),
+                    wait=SELECTION_WINDOW_NS / 1e9)
+                if status != 202:
+                    return status, reply
+                try:
+                    return result.result(timeout=1.1)
+                except concurrent.futures.TimeoutError:
+                    return 504, {"code": "outcome_unknown", "error": "could not confirm the history step"}
+            if self.cfg.require_guarded_http:
+                return 409, {"code": "unsupported", "error": "Undo and redo require a current history head and permit."}
+            return self.on_loop(lambda: self.step_history(forwards, if_load, if_seq))
         except LoopUnavailable as exc:
-            return 503, {"error": str(exc)}
+            return exc.response()
 
-    def step_history(self, forwards):
+    def start_history(self, forwards, load, seq, head, permit, intent, result):
         state = self.rig_state
+        if not self.timed_history:
+            return 409, {"code": "unavailable", "error": "timed history is unavailable"}
+        if load != state.load_id:
+            return 409, {"code": "stale_load", "error": "the target rig load is no longer current"}
+        if head != self.history_head() or seq != state.seq:
+            return 409, {"code": "stale_history", "error": "the history or playing revision changed"}
+        if self.history_pending is not None or self.selection is not None:
+            return 409, {"code": "busy", "error": "awaiting the pending live change"}
+        if not state.in_library or state.stored is None or self.history.rig != state.name:
+            return 409, {"code": "unavailable", "error": "the playing preset's history is unavailable"}
+        if self.library_write is not None and state.name.casefold() in self.library_write.names:
+            return 409, {"code": "library_busy", "error": "this preset is being changed"}
+        if (self.edit_page is not None or state.retained_seen > state.retained_covered
+                or state.recovery == "unverified"):
+            return 409, {"code": "busy", "error": "the edit history is catching up"}
+        offer, refused = self.claim_selection_offer(permit, load, intent)
+        if refused:
+            return 409, {"code": refused["code"], "error": refused["message"]}
+        target = self.history.preview(state.stored, forwards)
+        direction = "redo" if forwards else "undo"
+        if target is None:
+            return 409, {"code": "empty_history", "error": f"nothing to {direction}"}
+        document = state.with_overlay(target)
+        remaining = (offer.deadline_ns - monotonic_raw_ns()) / 1e9
+        if remaining <= 0:
+            return 409, {"code": "expired", "error": "the history permit has expired"}
+        try:
+            identity = self.engine.start_history(document, load=load, seq=seq, deadline_ns=offer.deadline_ns,
+                                                 remaining=remaining, head=self.history.revision, direction=direction)
+        except EngineError as exc:
+            return 409, {"code": exc.code, "error": exc.message}
+        now = time.monotonic()
+        self.history_pending = PendingHistory(identity, state.name, result, now, now + remaining + 0.7)
+        self.publish_history()
+        return 202, {"status": "queued"}
+
+    def poll_history_step(self, now):
+        pending = self.history_pending
+        if pending is None or now < pending.poll_at:
+            return
+        if now >= pending.forget_at:
+            self.finish_history_step(504, {"code": "outcome_unknown", "error": "could not confirm the history step"})
+            return
+        if pending.adopted:
+            pending.poll_at = pending.forget_at
+            return
+        pending.poll_at = time.monotonic() + SELECTION_POLL_S
+        try:
+            reply = self.engine.live_outcome(pending.identity)
+        except EngineError as exc:
+            if exc.code == "stale_run":
+                self.finish_history_step(504, {"code": "outcome_unknown", "error": exc.message})
+            return
+        outcome = reply["status"]
+        if outcome == "applied":
+            pending.adopted = True
+            self.edit_feed.changed.set()
+        elif outcome != "queued":
+            self.finish_history_step(409, {"code": outcome, "error": reply.get("message", outcome)})
+
+    def finish_history_step(self, status, reply):
+        pending, self.history_pending = self.history_pending, None
+        self.publish_history()
+        pending.result.set_result((status, reply))
+
+    def step_history(self, forwards, if_load=None, if_seq=None):
+        state = self.rig_state
+        if self.history_pending is not None:
+            return 409, {"code": "busy", "error": "awaiting the pending history step"}
+        if if_load is not None and if_load != state.load_id:
+            return 409, {"error": "the target rig load is no longer current", "code": "stale_load"}
+        if if_seq is not None and if_seq != state.seq:
+            return 409, {"error": "the target revision is no longer current", "code": "conflict"}
+        if state.retained_seen > state.retained_covered:
+            position = self.history.edit_position or {}
+            if not edit_mod.covers(position, state.load_id.partition(":")[0],
+                                   position.get("preset_id"), state.retained_seen):
+                return 409, {"error": "the edit history is catching up", "code": "busy"}
         if not state.in_library or state.document is None:
             return 409, {"error": "the running rig isn't in the library"}
         self.history.use(state.name)
@@ -1523,39 +2410,51 @@ class Service:
             return 409, {"error": f"nothing to {'redo' if forwards else 'undo'}"}
         document = state.with_overlay(target)
         try:
-            reply = self.engine.rig_apply(document, tag="redo" if forwards else "undo", if_seq=state.seq)
+            reply = self.engine.rig_apply(document, tag="redo" if forwards else "undo",
+                                          if_seq=state.seq, if_load=state.load_id)
         except EngineError as exc:
-            status = 409 if exc.code == "conflict" else 500
+            status = 409 if exc.code in ("conflict", "stale_load", "busy") else 500
             return status, {"error": exc.message, "code": exc.code}
         (self.history.redone if forwards else self.history.undone)()
-        state.set_stored(target)
         state.document = document
+        state.take_retained_preset(target, set(), structural=True)
         if isinstance(reply.get("seq"), int):
             state.seq = reply["seq"]
+        self.fence_legacy_edit()
+        self.save_due = time.monotonic()
         self.save_now()
-        self.publish("history", dict({"rig": state.name}, **self.history.counts()))
+        self.publish_history()
         self.publish_changes()
-        return 200, dict({"rig": state.name, "seq": state.seq}, **self.history.counts())
+        return 200, dict({"rig": state.name, "seq": state.seq, "load_id": state.load_id}, **self.history.counts())
 
     def handle_history(self, request):
-        return 200, self.on_loop(self.history.listing)
+        return 200, self.on_loop(lambda: {**self.history_feedback(), **self.history.listing()})
 
     def handle_bank(self, request):
         if request.method == "GET":
             return 200, self.on_loop(self.bank_public)
         try:
-            banks = json.loads(request.body or b"{}").get("banks")
+            body = json.loads(request.body or b"{}")
+            banks, revision = body.get("banks"), body.get("if_bank_revision")
         except (ValueError, AttributeError):
             return 400, {"error": 'the body is {"banks": [[...], ...]}'}
+        if revision is not None and not isinstance(revision, str):
+            return 400, {"error": "if_bank_revision must be a string"}
+        if revision is None and self.cfg.require_guarded_http:
+            return 409, {"code": "unsupported", "error": "Changing banks requires the current bank revision."}
         try:
-            return self.on_loop(lambda: self.set_banks(banks))
+            return self.on_loop(lambda: self.set_banks(banks, revision))
         except LoopUnavailable as exc:
-            return 503, {"error": str(exc)}
+            return exc.response()
 
     def bank_public(self):
-        return {"banks": self.mapping.banks, "bank": self.mapping.bank, "rig": self.mapping.rig}
+        return {**self.mapping.position_state(), "revision": self.bank_revision}
 
-    def set_banks(self, banks):
+    def set_banks(self, banks, revision=None):
+        if self.library_write is not None:
+            return 409, {"error": "the library is being changed", "code": "library_busy"}
+        if revision is not None and revision != self.bank_revision:
+            return 409, {"error": "the banks have changed", "code": "stale_bank"}
         names = self.library.names()
         if not isinstance(banks, list) or not banks:
             return 400, {"error": "there has to be a bank"}
@@ -1567,26 +2466,47 @@ class Service:
             for rig in bank:
                 if rig not in names:
                     return 400, {"error": f"no rig named '{rig}'"}
-        self.write_banks(banks)
+        if banks == self.mapping.banks and not self.bank_sync_unknown:
+            return 200, self.bank_public()
+        if not self.settle_selection(time.monotonic(), cancel=True):
+            return 409, {"error": "awaiting the selection outcome before reordering", "code": "selection_pending"}
+        try:
+            self.write_banks(banks)
+        except OSError:
+            if self.bank_sync_unknown and banks == self.mapping.banks:
+                return 500, {**self.bank_public(), "error": "the bank order changed but durability is unknown",
+                             "code": "bank_storage_unknown"}
+            return 500, {"error": "could not commit the bank order", "code": "bank_storage_failed"}
         return 200, self.bank_public()
 
     def write_banks(self, banks):
         """New banks, with the position following the rig that's playing."""
-        current = self.mapping.current_name()
+        current = self.status.get("rig_name") or self.mapping.current_name()
         start_bank = next((i for i, bank in enumerate(banks) if current in bank), 0)
         document = {"bank": start_bank, "rig": banks[start_bank].index(current) if current in banks[start_bank] else -1,
                     "banks": banks}
+        path = os.path.join(self.cfg.state_root, "bank.json")
         try:
-            resume_mod.write_atomic_plain(os.path.join(self.cfg.state_root, "bank.json"), json.dumps(document, indent=2) + "\n")
+            resume_mod.write_atomic_plain(path, json.dumps(document, indent=2) + "\n")
         except OSError as exc:
             self.log(f"could not save the banks: {exc}")
+            # The file may already have been replaced before its directory sync failed.
+            if mapping_mod.load_json(path, self.log) == document:
+                self.bank_sync_unknown = True
+                self.remake_mapping(document, current, time.monotonic())
+                self.publish_changes()
+            raise
+        self.bank_sync_unknown = False
         self.remake_mapping(document, current, time.monotonic())
         self.publish_changes()
 
     def remake_mapping(self, bank, current, now):
         rigs = self._rig_names()
         direction = self.mapping.direction
+        previous_banks = self.mapping.banks
         self.mapping = mapping_mod.Mapping(rigs, bank=bank, midi_map=self.mapping.map, log=self.log)
+        if self.mapping.banks != previous_banks:
+            self.bank_revision = uuid.uuid4().hex
         self.mapping.direction = direction
         if current in rigs:
             self.mapping.note_rig(current)
@@ -1600,41 +2520,54 @@ class Service:
             name, source = body.get("name"), body.get("from")
         except (ValueError, AttributeError):
             return 400, {"error": 'the body is {"name": ..., "from": null|<rig>|":running", "document"?, "load"?}'}
-        client = request.headers.get("pedal-client")
+        load, selection = body.get("load", False), body.get("selection")
+        if type(load) is not bool or ("selection" in body and not isinstance(selection, dict)):
+            return 400, {"error": "expected a boolean load and a selection object"}
+        document, revision = body.get("document"), body.get("from_revision")
+        running_source = None
         try:
-            return self.on_loop(lambda: self.new_rig(name, source, body.get("document"), body.get("load"), client))
-        except LoopUnavailable as exc:
-            return 503, {"error": str(exc)}
+            if source not in (None, ":running"):
+                library_mod.check_name(source)
+            if "from_revision" in body:
+                self.validate_preset_revision(revision)
+                if source in (None, ":running") or document is not None:
+                    raise library_mod.LibraryError(400, "from_revision requires a named library source")
+            if "if_source_load" in body or "if_source_seq" in body:
+                load_id, seq = body.get("if_source_load"), body.get("if_source_seq")
+                if (source != ":running" or document is not None or not isinstance(load_id, str)
+                        or not 0 < len(load_id) <= 128 or type(seq) is not int or seq < 0):
+                    raise library_mod.LibraryError(400, "a running source requires its load and sequence")
+                running_source = (load_id, seq)
+        except library_mod.LibraryError as exc:
+            return exc.status, {"error": exc.message}
+        if self.cfg.require_guarded_http and document is None:
+            if source == ":running" and running_source is None:
+                return 409, {"code": "unsupported", "error": "Copying the playing preset requires its load and sequence."}
+            if source not in (None, ":running") and revision is None:
+                return 409, {"code": "unsupported", "error": "Copying a stored preset requires its library revision."}
+        change = LibraryChange("create", name, source=source, client=request.headers.get("pedal-client"),
+                               select=load, selection_scope=selection, document=document, revision=revision,
+                               running_source=running_source)
 
-    def new_rig(self, name, source, document, load, client):
-        try:
-            library_mod.check_name(name)
+        def write():
             existing = self.library.find(name)
             if existing is not None:
-                return 409, {"error": f"the library already has '{existing}'"}
+                raise library_mod.LibraryError(409, f"the library already has '{existing}'")
+            document = change.document
             if document is None:
                 if source == ":running":
-                    document = copy.deepcopy(self.rig_state.stored)
-                    if document is None:
-                        return 409, {"error": "the engine's rig isn't known yet"}
+                    raise library_mod.LibraryError(409, "the engine's rig isn't known yet")
                 elif source is None:
                     document = empty_rig()
                 else:
-                    document = self.library.get(source)
+                    document = self.library.get(source, if_revision=revision)
             if not isinstance(document, dict):
-                return 400, {"error": "a rig document is a JSON object"}
+                raise library_mod.LibraryError(400, "a rig document is a JSON object")
             document["name"] = name
-            self.library.put(name, json.dumps(document, indent=2, ensure_ascii=False).encode("utf-8"))
-        except library_mod.LibraryError as exc:
-            return exc.status, {"error": exc.message}
-        self.log(f"library: new rig '{name}'")
-        self.write_banks(self.placed(name))
-        self.cost.invalidate(name)
-        self.publish("library", {"library": "rigs", "change": "put", "name": name})
-        if load:
-            status, result = self.play(name, client)
-            return (201 if status == 200 else status), dict(result, name=name)
-        return 201, {"name": name}
+            self.library.put(name, json.dumps(document, indent=2, ensure_ascii=False).encode("utf-8"),
+                             if_absent=True)
+
+        return self.write_library(change, write, 201, {"name": name})
 
     def placed(self, name):
         """The banks with a new rig in place: right after the running rig if its bank has room, otherwise
@@ -1762,6 +2695,13 @@ class Service:
     def handle_rigs(self, request):
         return 200, {"rigs": self.library.listing(), "running": self.running_rig()}
 
+    @staticmethod
+    def validate_preset_revision(revision):
+        if (not isinstance(revision, str) or len(revision) != 64
+                or any(char not in "0123456789abcdef" for char in revision)):
+            raise library_mod.LibraryError(400, "expected a preset revision from the library")
+        return revision
+
     def handle_rig(self, request):
         rest = request.path[len("/library/rigs/"):]
         action = None
@@ -1773,112 +2713,262 @@ class Service:
                 if request.method != "POST":
                     return 405, {"error": "rename is a POST"}
                 try:
-                    to = json.loads(request.body or b"{}").get("to")
+                    body = json.loads(request.body or b"{}")
+                    to = body.get("to")
                 except (ValueError, AttributeError):
                     return 400, {"error": "the body is {\"to\": \"<new name>\"}"}
-                self.library.rename(name, to)
-                self.library_changes.put(("rename", name, to))
-                self.wake()
-                self.log(f"library: renamed rig '{name}' to '{to}'")
-                return 200, {"name": to}
+                library_mod.check_name(to)
+                revision = self.validate_preset_revision(body["if_revision"]) if "if_revision" in body else None
+                if revision is None and self.cfg.require_guarded_http:
+                    return 409, {"code": "unsupported", "error": "Renaming requires the current preset revision."}
+                change = LibraryChange("rename", name, to=to, revision=revision)
+                return self.write_library(change, lambda: self.library.rename(name, to, if_revision=revision),
+                                          200, {"name": to})
             if request.method in ("GET", "HEAD"):
-                return 200, self.library.get(name)
+                document, revision = self.library.get_with_revision(name)
+                return 200, document, {"ETag": f'"{revision}"'}
             if request.method == "PUT":
-                replaced = self.library.put(name, request.body)
-                self.library_changes.put(("put", name, None))
-                self.wake()
-                self.log(f"library: {'replaced' if replaced else 'stored'} rig '{name}'")
-                return 201, {"name": name, "replaced": replaced}
+                tag = request.headers.get("if-match")
+                absent = request.headers.get("if-none-match")
+                if absent is not None and (absent != "*" or tag is not None):
+                    return 400, {"error": "Use one quoted If-Match revision or If-None-Match: *."}
+                if tag is None and absent is None and self.cfg.require_guarded_http:
+                    return 409, {"code": "unsupported", "error": "Import requires If-Match or If-None-Match: *."}
+                revision = None
+                if tag is not None:
+                    if not (tag.startswith('"') and tag.endswith('"')):
+                        raise library_mod.LibraryError(400, "If-Match requires one quoted preset revision")
+                    revision = self.validate_preset_revision(tag[1:-1])
+                return self.write_library(LibraryChange("put", name, revision=revision),
+                                          lambda: self.library.put(name, request.body, if_revision=revision,
+                                                                   if_absent=absent is not None),
+                                          201, {"name": name})
             if request.method == "DELETE":
-                self.library.delete(name)
-                self.library_changes.put(("delete", name, None))
-                self.wake()
-                self.log(f"library: deleted rig '{name}'")
-                return 200, {"name": name, "deleted": True}
+                try:
+                    body = json.loads(request.body or b"{}")
+                    scope = body.get("selection")
+                except (ValueError, AttributeError):
+                    return 400, {"error": "expected a selection object"}
+                if "selection" in body and not isinstance(scope, dict):
+                    return 400, {"error": "expected a selection object"}
+                revision = self.validate_preset_revision(body["if_revision"]) if "if_revision" in body else None
+                if revision is None and self.cfg.require_guarded_http:
+                    return 409, {"code": "unsupported", "error": "Deleting requires the current preset revision."}
+                change = LibraryChange("delete", name, client=request.headers.get("pedal-client"),
+                                       selection_scope=scope, revision=revision)
+                return self.write_library(change, lambda: self.library.delete(name, if_revision=revision),
+                                          200, {"name": name, "deleted": True})
             return 405, {"error": f"{request.method} is not a rig operation"}
         except library_mod.LibraryError as exc:
             return exc.status, {"error": exc.message}
+        except OSError as exc:
+            self.log(f"could not update the rig library: {exc}")
+            return 500, {"error": "could not write the rig library"}
 
-    def rig_followed_library(self, kind, name, to, neighbour):
+    def reserve_library_change(self, change):
+        if self.library_write is not None:
+            return 409, {"code": "library_busy", "error": "the library is being changed"}
+        if self.history_pending is not None and self.history_pending.rig.casefold() in change.names:
+            return 409, {"code": "busy", "error": "awaiting this preset's history step"}
+        if change.running_source is not None:
+            state = self.rig_state
+            if change.running_source != (state.load_id, state.seq):
+                return 412, {"error": "The playing preset changed. Review the current rig before trying again."}
+            if (self.history_pending is not None or self.selection is not None
+                    or state.retained_seen > state.retained_covered
+                    or state.recovery == "unverified"):
+                return 409, {"code": "busy", "error": "the playing preset's stored edits are catching up"}
+        pending = self.selection
+        if pending is not None and pending.action["rig"].casefold() in change.names:
+            if change.revision is not None or not self.settle_selection(time.monotonic(), cancel=True):
+                return 409, {"code": "selection_pending", "error": "awaiting the preset's selection outcome"}
+        if change.kind == "delete" and self.rig_state.name == change.name:
+            change.select = True
+            following = self.mapping.neighbour()
+            change.neighbour = following if following != change.name else None
+        if change.kind == "create" and change.document is None and change.source == ":running":
+            change.document = copy.deepcopy(self.rig_state.stored)
+        change.expected = self.selection_context()[:4]
+        if change.select and change.selection_scope is not None:
+            scope = change.selection_scope
+            token, load, intent = scope.get("permit"), scope.get("if_load"), scope.get("intent")
+            if all(isinstance(value, str) and 0 < len(value) <= 128 for value in (token, load, intent)):
+                change.offer, change.refusal = self.claim_selection_offer(token, load, intent)
+            else:
+                change.refusal = {"code": "selection_unavailable", "message": "no confirmed selection permit"}
+        self.library_write = change
+        return None
+
+    def write_library(self, change, write, status, response):
+        """Reserve names on the control loop, then let the HTTP worker do the file I/O."""
+        try:
+            library_mod.check_name(change.name)
+            self.library.check_revision(change.source if change.kind == "create" else change.name, change.revision)
+            refused = self.on_loop(lambda: self.reserve_library_change(change))
+            if refused is not None:
+                return refused
+            try:
+                written = write()
+            except library_mod.LibraryError:
+                self.on_loop(lambda: setattr(self, "library_write", None))
+                raise
+            except OSError as exc:
+                self.log(f"could not finish the library write for '{change.name}': {exc}")
+                change.uncertain = True
+                status, response = 500, {"error": "could not confirm the library write"}
+            except Exception:
+                self.on_loop(lambda: setattr(self, "library_write", None))
+                raise
+            else:
+                if change.kind == "put":
+                    response["replaced"] = written
+            self.library_changes.put(change)
+            self.wake()
+            if self.loop_thread is None:
+                self.apply_library_changes(time.monotonic())
+            response.update(change.reply.result(timeout=ON_LOOP_WAIT_S))
+            if response.get("selection", {}).get("status") == "queued":
+                try:
+                    applied = change.playback.result(timeout=SELECTION_WINDOW_NS / 1e9 + SELECTION_OUTCOME_GRACE_S + 0.05)
+                    response["selection"] = self.compound_selection_result(applied)
+                except concurrent.futures.TimeoutError:
+                    response["selection"] = {"status": "unknown", "code": "outcome_unknown",
+                                             "message": "could not confirm the selection"}
+            return status, response
+        except library_mod.LibraryError as exc:
+            return exc.status, {"error": exc.message}
+        except LoopUnavailable as exc:
+            return exc.response()
+        except concurrent.futures.TimeoutError:
+            return 504, {**response, "library": {"status": "unknown"},
+                         "error": "could not confirm the library operation"}
+
+    def rig_followed_library(self, kind, name, to):
         """What a rename, a delete or someone's `PUT` means for the rig that's playing and its history."""
         state = self.rig_state
         if kind == "rename":
             self.history.renamed(name, to)
             if state.name == name:
-                state.rename(to)
                 try:
-                    reply = self.engine.rig_apply(state.document, tag="rename", if_seq=state.seq)
+                    reply = self.engine.rename_playing(to, load=state.load_id, seq=state.seq)
+                    if reply is None:
+                        renamed = {**state.document, "name": to}
+                        reply = self.engine.rig_apply(renamed, tag="rename", if_seq=state.seq,
+                                                     if_load=state.load_id)
                     if isinstance(reply.get("seq"), int):
+                        state.rename(to)
+                        self.preset_version = self.library.version(to)
                         state.seq = reply["seq"]
+                        state.load_id = reply.get("load_id")
+                        self.status = dict(self.status, rig_name=to)
                 except EngineError as exc:
                     self.log(f"could not rename the running document: {exc.code}: {exc.message}")
+                    state.in_library = False
+                    self.save_due = None
+                    return {"ok": False, "code": exc.code, "message": exc.message}
         elif kind == "delete":
             self.history.deleted(name)
             if state.name == name:
                 state.in_library = False
                 self.save_due = None
-                if neighbour is not None:
-                    self.load_rig(neighbour, "load:deleted")
         elif kind == "put" and state.name == name:
             document = self.stored_document(name)
             if document is not None:
                 state.take_stored(document)
+                self.preset_version = self.library.version(name)
+                self.save_due = None
+                self.history.use(None)
+                self.history.use(name)
+        return None
 
     def apply_library_changes(self, now):
-        """On the loop: what the library routes changed, applied to the bank and the verdicts.
-
-        A rename or a delete rewrites `bank.json`'s names (it names rigs, and a name that has
-        gone would be a hole in the bank); then the mapping is rebuilt from the library and the
-        bank as they now are, keeping the rig it was on when that rig still exists. A changed
-        document's verdict is stale and is asked for again. The MIDI map is hand-written and has
-        no endpoint yet, so names in it are not rewritten.
-        """
-        changes = []
-        while True:
-            try:
-                changes.append(self.library_changes.get_nowait())
-            except queue.Empty:
-                break
-        if not changes:
+        """Reconcile a completed file operation with the bank and renderer on the loop."""
+        if self.library_changes.empty() or not self.settle_selection(now, cancel=True):
             return
-        bank_path = os.path.join(self.cfg.state_root, "bank.json")
-        bank = mapping_mod.load_json(bank_path, self.log)
-        bank_changed = False
-        for kind, name, to in changes:
-            if kind in ("rename", "delete") and bank:
-                bank, changed = library_mod.rename_in_bank(bank, name, to if kind == "rename" else None)
-                bank_changed = bank_changed or changed
-        if bank_changed:
-            try:
-                resume_mod.write_atomic_plain(bank_path, json.dumps(bank, indent=2) + "\n")
-            except OSError as exc:
-                self.log(f"could not save {bank_path}: {exc}")
-        current = self.mapping.current_name()
-        # Where the pedal goes if the rig playing is deleted: a press's walk, before the bank changes.
-        neighbour = {}
-        for kind, name, to in changes:
-            if kind == "delete" and name == self.rig_state.name:
-                following = self.mapping.neighbour()
-                neighbour[name] = following if following != name else None
-        for kind, name, to in changes:
-            if kind == "rename" and current == name:
-                current = to
-        self.remake_mapping(bank, current, now)
-        for kind, name, to in changes:
-            self.rig_followed_library(kind, name, to, neighbour.get(name))
-        for kind, name, to in changes:
-            if kind == "put":
-                self.cost.invalidate(name)
-            elif kind == "rename":
-                self.cost.invalidate(to)
-        self.mapping.verdicts = self.cost.verdicts
-        self.bank_at = now
-        for kind, name, to in changes:
-            change = {"library": "rigs", "change": kind, "name": name}
-            if kind == "rename":
-                change["to"] = to
-            self.publish("library", change)
+        change = self.library_changes.get_nowait()
+        kind, name, to = change.kind, change.name, change.to
+        context_moved = self.selection_context()[:4] != change.expected
+        bank = self.project_library_bank(change, now)
+        self.library_write = None
+        outcome = {"library": {"status": "unknown" if change.uncertain else "committed"}, "bank": bank}
+        if not change.uncertain:
+            rename_error = self.rig_followed_library(kind, name, to)
+            if change.select:
+                outcome["selection"] = self.finish_library_selection(change, bank, context_moved)
+            elif rename_error:
+                outcome["selection"] = self.compound_selection_result(rename_error)
+        elif change.select:
+            outcome["selection"] = {"status": "skipped", "code": "library_storage_unknown"}
+        self.cost.invalidate(to or name)
+        event = {"library": "rigs", "change": "put" if kind == "create" else kind, "name": name}
+        if kind == "rename":
+            event["to"] = to
+        self.publish("library", event)
+        self.selection_offer_at = 0.0
         self.publish_changes()
+        change.reply.set_result(outcome)
+
+    def project_library_bank(self, change, now):
+        kind, name, to = change.kind, change.name, change.to
+        path = os.path.join(self.cfg.state_root, "bank.json")
+        bank = mapping_mod.load_json(path, self.log)
+        current = self.status.get("rig_name") or self.mapping.current_name()
+        if change.uncertain:
+            self.remake_mapping(bank, current, now)
+            return {"status": "unchanged"}
+        if kind == "create":
+            placed = self.placed(name)
+            try:
+                self.write_banks(placed)
+            except OSError:
+                unknown = self.bank_sync_unknown and placed == self.mapping.banks
+                # A valid file exists even when its explicit bank placement failed.
+                self.remake_mapping(self.mapping.position_state(), current, now)
+                return {"status": "unknown" if unknown else "failed"}
+            return {"status": "committed"}
+        if kind == "rename" and current == name:
+            current = to
+        changed = False
+        if kind in ("rename", "delete") and bank:
+            bank, changed = library_mod.rename_in_bank(bank, name, to)
+        before = self.bank_revision
+        self.remake_mapping(bank, current, now)
+        if changed:
+            try:
+                resume_mod.write_atomic_plain(path, json.dumps(self.mapping.position_state(), indent=2) + "\n")
+            except OSError as exc:
+                self.log(f"could not save {path}: {exc}")
+                return {"status": "unknown" if mapping_mod.load_json(path, self.log) == self.mapping.position_state()
+                        else "failed"}
+        return {"status": "committed" if changed else "derived" if before != self.bank_revision else "unchanged"}
+
+    def finish_library_selection(self, change, bank, context_moved):
+        target = change.neighbour if change.kind == "delete" else change.name
+        if bank["status"] in ("failed", "unknown"):
+            return {"status": "skipped", "code": f"bank_storage_{bank['status']}"}
+        if change.refusal:
+            return self.compound_selection_result(change.refusal)
+        if context_moved:
+            return {"status": "refused", "code": "stale_selection", "message": "the playing selection changed"}
+        if target is None:
+            return {"status": "unchanged", "code": "no_playable_neighbour"}
+        if change.offer is None:
+            if self.cfg.require_guarded_http:
+                return {"status": "refused", "code": "unsupported", "message": "Selection requires a current permit and load."}
+            # Compatibility for clients that predate scoped compound operations.
+            _, result = self.play(target, change.client)
+            return self.compound_selection_result(result)
+        tag = "load:deleted" if change.kind == "delete" else "load:app"
+        reply = self.select_named(target, change.client, change.offer.deadline_ns, change.playback, tag=tag)
+        return self.compound_selection_result(reply)
+
+    @staticmethod
+    def compound_selection_result(result):
+        if result.get("ok"):
+            return {**result, "status": result.get("status", "applied")}
+        code = result.get("code", "selection_refused")
+        return {**result, "status": "unknown" if code == "outcome_unknown" else "refused",
+                "code": code, "message": result.get("message") or result.get("error") or code}
 
     # ------------------------------------------------------------------ loop
     def stop(self, *_args):
@@ -1905,6 +2995,12 @@ class Service:
             signal.signal(signal.SIGTERM, self.stop)
             signal.signal(signal.SIGINT, self.stop)
         self.loop_thread = threading.current_thread()
+        try:
+            self.library.recover()
+        except OSError as exc:
+            self.log(f"preset recovery storage unavailable: {exc}")
+        self.preset_writer.start()
+        self.resume.start()
         self.link.open_port()
         self.publish_changes()             # so a client connecting at once has something to hold
         self.files.start()
@@ -1921,26 +3017,44 @@ class Service:
             # before the first tick looks ancient to the tick after it, which ends the session.
             self.session.tick(int(now * 1000))
             self.link.poll(0)
+            self.expire_input_holds()
             for message in self.link.take_messages():
                 self.on_message(message)
+            self.send_params(now)
+            self.settle_selection(now)
             self.run_work()
             self.apply_library_changes(now)
             self.follow_engine(now)
+            self.follow_retained_edits()
+            self.poll_history_step(time.monotonic())
+            self.poll_effect_toggle(time.monotonic())
+            self.publish_preset_writes()
             self.send_params(now)
             if self.save_due is not None and now >= self.save_due:
                 self.save_now()
-            if now - self.status_at >= STATUS_POLL_S:
+            if self.selection is None and now - self.status_at >= STATUS_POLL_S:
                 self.poll_engine(now)
+            self.publish_selection_offer(time.monotonic())
             if self.positions_at and now - self.positions_at > 2.0:
                 self._save_position()
                 self.positions_at = 0.0
             self.maybe_send_state(now)
         self.log("stopping")
+        if self.output_hold is not None:
+            self.release_output_hold()
+        if self.effect_press is not None:
+            self.release_effect_hold()
+        if self.history_pending is not None:
+            self.finish_history_step(504, {"code": "outcome_unknown", "error": "the service is stopping"})
         self.save_now()
         self.refuse_work()
+        self.preset_writer.stop()
+        self.resume.stop()
+        self.publish_preset_writes()
         self.hub.close()
         self.http.stop()
         self.follower.stop()
+        self.edit_feed.stop()
         self.files.stop()
         self.link.close()
         self.engine.close()
@@ -1996,7 +3110,20 @@ def main(argv=None):
         # Seed needs no engine: it creates the tree, copies the default rig if there is none, and
         # gives the pedal its id. Root runs this, so the id's file is handed to the service's user.
         resume = resume_mod.Resume(None, cfg.rigs_root, state_root=cfg.state_root, log=log)
-        code = resume.seed()
+        library = library_mod.RigLibrary(cfg.rigs_root, cfg.max_rig_bytes, log=log, state_root=cfg.state_root)
+        library.recover()
+
+        def stored(name):
+            for candidate in (name, *library.names()):
+                try:
+                    document = library.get(candidate)
+                except library_mod.LibraryError:
+                    continue
+                if isinstance(document, dict) and ("chains" in document or "nodes" in document):
+                    return document
+            return None
+
+        code = resume.seed(stored)
         identity_mod.Identity(cfg.state_root, log)
         resume._own(cfg.state_root)
         # The service is the only writer of the models and the IRs, and it can't make its cache

@@ -1,0 +1,88 @@
+{
+  "id": "timed-warm-selection-expires",
+  "title": "The output queue makes a warm switch too late",
+  "goal": "Keep Clean playing when even the prepared Lead preset would reach the listener too late.",
+  "endTick": 4,
+  "leaseEnd": 1,
+  "events": [
+    "send",
+    "adoptSelection",
+    "cancelSelection",
+    "rejectLateDocument",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal",
+    "stageWarmSelection"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing and Lead is already warm.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "savedUndo": 0,
+        "storage": "idle",
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "observedLocal": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "Footswitch",
+      "note": "The player selects Lead from the current load.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "stageWarmSelection",
+      "actor": "namchaind",
+      "note": "Lead is staged for the handover. Clean still owns playback.",
+      "state": {
+        "request": "admitted",
+        "preparation": "staged"
+      }
+    },
+    {
+      "event": "rejectLateDocument",
+      "actor": "namchaind",
+      "note": "With the queued Clean block ahead of it, Lead would miss the deadline. The engine withdraws the handover.",
+      "state": {
+        "request": "expired",
+        "preparation": "discarded"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Clean continues. No new load was assigned.",
+      "state": {
+        "tick": 1,
+        "link": "paused",
+        "queued": []
+      }
+    }
+  ]
+}

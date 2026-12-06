@@ -3,7 +3,7 @@
 import copy
 import unittest
 
-from pedald.running import PERFORMANCE, Running, compare
+from pedald.running import PERFORMANCE, UNVERIFIED, Running, compare
 
 
 def doc(name="Clean", gain=-6.0, boost=0.0, bypass=None, extra=None):
@@ -148,9 +148,32 @@ class Classifying(Base):
         self.assertEqual(self.state.on_frame(params(4, "amp", -2.0)).kind, "none")
         self.assertEqual(self.played_gain(), -9.0)
 
+    def test_one_revision_can_change_more_than_one_parameter(self):
+        frame = params(2, "amp", -9.0)
+        frame["values"] += params(2, "boost", 4.0)["values"]
+        change = self.state.on_frame(frame)
+        self.assertEqual(change.keys, {("main", "amp", "gain_db"), ("main", "boost", "gain_db")})
+        self.assertEqual((self.stored_gain(), self.stored_gain("boost")), (-9.0, 4.0))
+        self.assertEqual(self.state.on_frame(frame).kind, "none")
+
+    def test_coalescing_can_put_the_newest_value_first(self):
+        frame = params(3, "amp", -9.0)
+        frame["values"] += params(2, "boost", 4.0)["values"]
+        self.state.on_frame(frame)
+        self.assertEqual((self.played_gain(), self.played_gain("boost")), (-9.0, 4.0))
+        self.assertEqual(self.state.seq, 3)
+
     def test_a_runtime_value_isnt_in_the_document(self):
         frame = params(2, None, 1.0)
         self.assertEqual(self.state.on_frame(frame).kind, "none")
+
+    def test_engine_classification_takes_precedence_over_client_name_and_tag(self):
+        physical = dict(origin("bridge"), **{"class": "performance"})
+        edit = dict(origin("pedald", "perf:param"), **{"class": "edit"})
+        self.assertEqual(self.state.on_frame(params(2, "amp", -9.0, physical)).kind, "performance")
+        self.assertEqual(self.stored_gain(), -6.0)
+        self.assertEqual(self.state.on_frame(params(3, "amp", -12.0, edit)).kind, "edit")
+        self.assertEqual(self.stored_gain(), -12.0)
 
     def test_pedalds_own_undo_is_bookkeeping(self):
         change = self.state.on_frame(replaced(doc(gain=-2.0), 2, who=origin("pedald", "undo")))
@@ -198,6 +221,12 @@ class Comparing(unittest.TestCase):
     def test_the_name_alone_is_nothing(self):
         self.assertEqual(compare(doc("A"), doc("B")), (set(), False))
 
+    def test_engine_serializing_an_implicit_element_does_not_change_the_structure(self):
+        before = doc()
+        after = copy.deepcopy(before)
+        after["chains"][0]["nodes"][0]["element"] = "in"
+        self.assertEqual(compare(before, after), (set(), False))
+
 
 class Starting(unittest.TestCase):
     def state(self):
@@ -208,29 +237,50 @@ class Starting(unittest.TestCase):
         played = doc(bypass=True)
         record = {"rig": "Clean", "overlay": [["main", "boost", "bypass", PERFORMANCE]]}
         change = state.start(played, "Clean", 4, doc(), copy.deepcopy(played), record)
-        self.assertEqual(change.kind, "none")
+        self.assertEqual(change.kind, "load")
         self.assertIn(("main", "boost", "bypass"), state.overlay)
         self.assertFalse(next(n for n in state.stored["chains"][0]["nodes"] if n["id"] == "boost").get("bypass"))
 
-    def test_an_edit_while_pedald_was_down_is_one_edit(self):
+    def test_a_change_while_pedald_was_down_is_unverified(self):
         state = self.state()
         change = state.start(doc(gain=-18.0), "Clean", 4, doc(), doc(), {"rig": "Clean", "overlay": []})
-        self.assertEqual(change.kind, "edit")
+        self.assertEqual(change.kind, "load")
+        self.assertEqual(state.recovery, "unverified")
+        self.assertEqual(state.stored, doc())
 
     def test_no_record_means_nothing_is_baked_in(self):
         state = self.state()
         state.start(doc(gain=-18.0), "Clean", 4, doc(), doc(gain=-18.0), None)
-        self.assertEqual(state.overlay, {("main", "amp", "gain_db"): PERFORMANCE})
+        self.assertEqual(state.overlay, {("main", "amp", "gain_db"): UNVERIFIED})
         self.assertEqual(next(n for n in state.stored["chains"][0]["nodes"] if n["id"] == "amp")["gain_db"], -6.0)
         self.assertTrue(state.savable())
 
-    def test_no_record_and_another_shape_keeps_the_engines(self):
+    def test_no_record_and_another_shape_protects_the_stored_preset(self):
         state = self.state()
         played = doc(gain=-18.0, extra={"id": "x", "type": "nc.gain"})
         state.start(played, "Clean", 4, doc(), None, None)
+        self.assertFalse(state.savable())
+        self.assertEqual(state.stored, doc())
+        self.assertEqual(state.recovery, "unverified")
+
+    def test_outcome_gap_does_not_turn_performance_into_a_preset_edit(self):
+        state = self.state()
+        state.start(doc(), "Clean", 4, doc(), None, None, load_id="run:1")
+        change = state.catch_up(doc(gain=-18.0), "Clean", 8, load_id="run:1")
+        self.assertEqual(change.kind, "load")
+        self.assertEqual(state.stored, doc())
+        self.assertEqual(state.recovery, "unverified")
+
+    def test_a_legacy_bare_preset_can_still_be_edited_after_startup(self):
+        state = self.state()
+        played = doc()
+        bare = {"name": "Clean", "nodes": copy.deepcopy(played["chains"][0]["nodes"]),
+                "connections": copy.deepcopy(played["chains"][0]["connections"])}
+        played["chains"][0].pop("name", None)
+        state.start(played, "Clean", 1, bare, None, None)
         self.assertTrue(state.savable())
-        self.assertIn("x", [n["id"] for n in state.stored["chains"][0]["nodes"]])
-        self.assertEqual(state.overlay, {("main", "amp", "gain_db"): PERFORMANCE})
+        self.assertIsNone(state.recovery)
+        self.assertEqual(state.on_frame(params(2, "amp", -9.0)).kind, "edit")
 
     def test_a_rig_the_library_lacks(self):
         state = self.state()
@@ -245,11 +295,14 @@ class Undoing(Base):
         boost = next(n for n in document["chains"][0]["nodes"] if n["id"] == "boost")
         self.assertTrue(boost["bypass"])
 
-    def test_a_key_whose_node_went_leaves_the_overlay(self):
+    def test_a_key_whose_node_went_leaves_the_overlay_at_adoption(self):
         self.state.on_frame(patched(doc(bypass=True), 2, origin("pedald", "perf:block")))
         target = doc()
         target["chains"][0]["nodes"] = [n for n in target["chains"][0]["nodes"] if n["id"] != "boost"]
-        self.state.with_overlay(target)
+        candidate = self.state.with_overlay(target)
+        self.assertEqual(self.state.overlay, {("main", "boost", "bypass"): PERFORMANCE})
+        self.state.document = candidate
+        self.state.take_retained_preset(target, set(), structural=True)
         self.assertEqual(self.state.overlay, {})
 
     def test_the_library_changing_under_it_wins(self):

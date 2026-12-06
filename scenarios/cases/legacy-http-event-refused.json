@@ -1,0 +1,156 @@
+{
+  "id": "legacy-http-event-refused",
+  "title": "A legacy app cannot bypass guarded control",
+  "goal": "Refuse legacy service and engine writes. Let the physical footswitch select Lead and keep it playing through an asset refresh.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "sendPhysicalSelection",
+    "adoptSelection",
+    "cancelSelection",
+    "rejectLateDocument",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal",
+    "stageWarmSelection",
+    "refuseLegacyEvent",
+    "refuseLegacyRigWrite",
+    "refreshAssets"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Guarded HTTP control is enabled. Clean is playing and Lead is warm.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "savedUndo": 0,
+        "storage": "idle",
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "observedLocal": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle",
+        "legacyRefused": false,
+        "legacyRigWriteRefused": false,
+        "assetsRefreshed": false
+      }
+    },
+    {
+      "event": "refuseLegacyEvent",
+      "actor": "pedald",
+      "note": "An older app sends a raw footswitch-shaped HTTP event. The service returns unsupported before mapping the event. Clean keeps playing.",
+      "state": {
+        "legacyRefused": true
+      }
+    },
+    {
+      "event": "refuseLegacyRigWrite",
+      "actor": "namchaind",
+      "note": "The older app tries a direct rig write. The engine requires a live handoff even with the current load and sequence.",
+      "state": {
+        "legacyRigWriteRefused": true
+      }
+    },
+    {
+      "event": "sendPhysicalSelection",
+      "actor": "Footswitch",
+      "note": "The player presses the physical footswitch. The UART input starts a timed selection.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "stageWarmSelection",
+      "actor": "namchaind",
+      "note": "The engine asks the warm renderer to release Lead so that it can take over.",
+      "state": {
+        "request": "admitted",
+        "preparation": "staged"
+      }
+    },
+    {
+      "event": "adoptSelection",
+      "actor": "namchaind",
+      "note": "The renderer checks the remaining playback time and adopts Lead under a new load. Clean's buffered audio is still ahead of it.",
+      "state": {
+        "load": 2,
+        "rig": "Lead",
+        "request": "applied",
+        "preparation": "installed",
+        "applied": 8,
+        "queued": [
+          4,
+          8
+        ],
+        "working": 8,
+        "saved": 8
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss shows the confirmed selection and its preset.",
+      "state": {
+        "observed": 8,
+        "observedRig": "Lead"
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel shows the same adopted selection.",
+      "state": {
+        "observedLocal": 8,
+        "localRig": "Lead"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The already queued Clean block plays first.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          8
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The first block affected by the switch reaches the output.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 8
+      }
+    },
+    {
+      "event": "refreshAssets",
+      "actor": "namchaind",
+      "note": "An operator sends SIGHUP to refresh the asset inventory. Lead remains selected and keeps playing.",
+      "state": {
+        "assetsRefreshed": true
+      }
+    }
+  ]
+}

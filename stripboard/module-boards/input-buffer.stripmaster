@@ -13,6 +13,8 @@
           "designator" : "C5",
           "flipped" : false,
           "id" : "4E9056B0-D484-5EC3-A081-0E221CFA6247",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "reference" : {
             "categoryID" : "capacitor",
@@ -30,6 +32,8 @@
           "designator" : "R5",
           "flipped" : false,
           "id" : "ED1A0417-5592-52D5-AE34-AD3B5B603291",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "reference" : {
             "categoryID" : "resistor",
@@ -47,6 +51,8 @@
           "designator" : "R6",
           "flipped" : false,
           "id" : "3ECEA49E-C448-5C65-8F26-CDF0EBFDB74A",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "reference" : {
             "categoryID" : "resistor",
@@ -64,6 +70,8 @@
           "designator" : "U1",
           "flipped" : false,
           "id" : "57386052-47FA-58A3-9E56-1044803D0848",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 8,
           "reference" : {
             "categoryID" : "ic",
@@ -81,6 +89,8 @@
           "designator" : "C3",
           "flipped" : true,
           "id" : "2034CEE9-E31F-5E00-9DB4-8E7F21A5A65E",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "reference" : {
             "categoryID" : "capacitor",
@@ -98,6 +108,8 @@
           "designator" : "C2",
           "flipped" : true,
           "id" : "55832A6E-B18A-576A-904B-8AFC7FAE6F86",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "reference" : {
             "categoryID" : "capacitor",
@@ -115,6 +127,8 @@
           "designator" : "R1",
           "flipped" : true,
           "id" : "2E4810A4-CDEE-5DCD-9E07-736EE7033A26",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "reference" : {
             "categoryID" : "resistor",
@@ -132,6 +146,8 @@
           "designator" : "R2",
           "flipped" : false,
           "id" : "D621BBF3-C82F-5620-8782-EADBF6577887",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "reference" : {
             "categoryID" : "resistor",
@@ -149,6 +165,8 @@
           "designator" : "R3",
           "flipped" : false,
           "id" : "C9F4F9F2-A626-5AF2-BD65-639AD508103D",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "reference" : {
             "categoryID" : "resistor",
@@ -166,6 +184,8 @@
           "designator" : "R4",
           "flipped" : false,
           "id" : "2EBC3E93-8666-50C9-BE3F-7AE99FAA5F9A",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "reference" : {
             "categoryID" : "resistor",
@@ -183,6 +203,8 @@
           "designator" : "C4",
           "flipped" : false,
           "id" : "22CEABE1-FF39-58C4-A6FD-3249B7FEDD74",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "reference" : {
             "categoryID" : "capacitor",
@@ -200,6 +222,8 @@
           "designator" : "A2",
           "flipped" : false,
           "id" : "DD0DB803-823C-578C-9D68-8ABDA4D11E53",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 2,
           "pinNames" : [
             "GND",
@@ -221,6 +245,8 @@
           "designator" : "A3",
           "flipped" : false,
           "id" : "C8E24D28-0FFB-59D3-A95E-98DD207670A4",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 3,
           "pinNames" : [
             "SW-I",
@@ -243,6 +269,8 @@
           "designator" : "A4",
           "flipped" : false,
           "id" : "9B1D5D81-65EB-585B-9BE9-E3BC293F7330",
+          "isACCoupled" : true,
+          "isIlluminated" : true,
           "legCount" : 4,
           "pinNames" : [
             "GND",
@@ -1206,6 +1234,52 @@
               "row" : 5
             }
           ]
+        },
+        {
+          "id" : "CB80894E-1088-4C62-8A04-D3C28F3BBB4E",
+          "kind" : "insulated",
+          "route" : [
+            {
+              "column" : 49,
+              "row" : 0
+            },
+            {
+              "column" : 49,
+              "row" : 1
+            },
+            {
+              "column" : 49,
+              "row" : 2
+            },
+            {
+              "column" : 49,
+              "row" : 3
+            },
+            {
+              "column" : 49,
+              "row" : 4
+            },
+            {
+              "column" : 49,
+              "row" : 5
+            },
+            {
+              "column" : 49,
+              "row" : 6
+            },
+            {
+              "column" : 49,
+              "row" : 7
+            },
+            {
+              "column" : 49,
+              "row" : 8
+            },
+            {
+              "column" : 49,
+              "row" : 9
+            }
+          ]
         }
       ],
       "mountHoles" : [
@@ -1216,6 +1290,40 @@
         {
           "column" : 34,
           "row" : 8
+        }
+      ],
+      "ports" : [
+        {
+          "hole" : {
+            "column" : 1,
+            "row" : 5
+          },
+          "id" : "5D3E2CDE-3FAC-4D35-A3D8-F974F324264E",
+          "role" : "audioReturn"
+        },
+        {
+          "hole" : {
+            "column" : 1,
+            "row" : 6
+          },
+          "id" : "5B3B2B7D-9A0C-4D0D-A8D1-73A1F05B9D01",
+          "role" : "audioInput"
+        },
+        {
+          "hole" : {
+            "column" : 48,
+            "row" : 6
+          },
+          "id" : "8C743D01-3643-444E-A2D6-24D98D8A784C",
+          "role" : "dcPositive"
+        },
+        {
+          "hole" : {
+            "column" : 1,
+            "row" : 9
+          },
+          "id" : "F6C63256-0D07-40C9-818D-D995F21A1C29",
+          "role" : "audioOutput"
         }
       ],
       "rows" : 14,
@@ -1370,17 +1478,152 @@
         }
       ]
     },
-    "createdAt" : 814297682.0,
+    "createdAt" : 814297682,
     "history" : {
-      "cursor" : 0,
-      "entries" : []
+      "cursor" : 7,
+      "entries" : [
+        {
+          "date" : 814320095.617551,
+          "edit" : {
+            "addJumper" : {
+              "_0" : {
+                "id" : "CB80894E-1088-4C62-8A04-D3C28F3BBB4E",
+                "kind" : "insulated",
+                "route" : [
+                  {
+                    "column" : 49,
+                    "row" : 0
+                  },
+                  {
+                    "column" : 49,
+                    "row" : 1
+                  },
+                  {
+                    "column" : 49,
+                    "row" : 2
+                  },
+                  {
+                    "column" : 49,
+                    "row" : 3
+                  },
+                  {
+                    "column" : 49,
+                    "row" : 4
+                  },
+                  {
+                    "column" : 49,
+                    "row" : 5
+                  },
+                  {
+                    "column" : 49,
+                    "row" : 6
+                  },
+                  {
+                    "column" : 49,
+                    "row" : 7
+                  },
+                  {
+                    "column" : 49,
+                    "row" : 8
+                  },
+                  {
+                    "column" : 49,
+                    "row" : 9
+                  }
+                ]
+              }
+            }
+          },
+          "id" : "2ED246DF-B3D3-4864-AF95-D9C8B82877D0"
+        },
+        {
+          "date" : 814469874.316932,
+          "edit" : {
+            "setPort" : {
+              "after" : "dcPositive",
+              "hole" : {
+                "column" : 48,
+                "row" : 6
+              }
+            }
+          },
+          "id" : "CEB7A6B4-197F-4E9C-B4FA-25BAB1CF3401"
+        },
+        {
+          "date" : 814469881.799899,
+          "edit" : {
+            "setPort" : {
+              "after" : "dcNegative",
+              "hole" : {
+                "column" : 48,
+                "row" : 9
+              }
+            }
+          },
+          "id" : "A00407D4-07A4-4348-AFFF-BFD97A05902C"
+        },
+        {
+          "date" : 814469886.033606,
+          "edit" : {
+            "setPort" : {
+              "before" : "dcNegative",
+              "hole" : {
+                "column" : 48,
+                "row" : 9
+              }
+            }
+          },
+          "id" : "CFFE4E60-46E4-4A82-8AAF-595885041312"
+        },
+        {
+          "date" : 814469912.005418,
+          "edit" : {
+            "setPort" : {
+              "after" : "audioReturn",
+              "hole" : {
+                "column" : 1,
+                "row" : 5
+              }
+            }
+          },
+          "id" : "C995390C-A5C9-41CE-93F4-77CE26408E83"
+        },
+        {
+          "date" : 814469914.933608,
+          "edit" : {
+            "setPort" : {
+              "after" : "audioInput",
+              "hole" : {
+                "column" : 1,
+                "row" : 6
+              }
+            }
+          },
+          "id" : "A1A11F3B-7DB3-4F50-B7F8-5B41666432E5"
+        },
+        {
+          "date" : 814470016.717871,
+          "edit" : {
+            "setPort" : {
+              "after" : "audioOutput",
+              "hole" : {
+                "column" : 1,
+                "row" : 9
+              }
+            }
+          },
+          "id" : "2E0DB513-C879-42B2-9B85-E0A802C04903"
+        }
+      ]
     },
-    "modifiedAt" : 814297682.0,
+    "modifiedAt" : 815519511.072281,
     "view" : {
       "orientation" : 0,
-      "panX" : 0,
-      "panY" : 0,
-      "side" : "top"
+      "panX" : -170.50414194904778,
+      "panY" : -159.34810576305838,
+      "side" : "top",
+      "updatedAt" : 815519511.072281,
+      "zoom" : 13.495598724116594
     }
   }
 }

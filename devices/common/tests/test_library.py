@@ -10,10 +10,11 @@ import tempfile
 import time
 import types
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "rootfs/usr/local/lib"))
 
-from pedald import running, daemon, library, mapping  # noqa: E402
+from pedald import running, config, daemon, history, library, mapping  # noqa: E402
 from pedald.httpd import Request, Server  # noqa: E402
 
 TOKEN = "library-test-token-0123456789"
@@ -109,6 +110,132 @@ class Files(unittest.TestCase):
     def test_nothing_is_left_staged(self):
         self.put("Clean")
         self.assertEqual([n for n in os.listdir(self.root) if n.startswith(".")], [])
+
+    def test_preset_identity_survives_rename_but_not_replacement(self):
+        path = pathlib.Path(self.root, "Clean.json")
+        # Existing installations have files that predate identities.
+        path.write_text(json.dumps(document("Clean", meta={"comment": "my settings"})))
+        identity, visible = self.lib.identify("Clean")
+        self.assertEqual(visible["meta"], {"comment": "my settings"})
+        self.assertEqual(json.loads(path.read_text())["meta"][library.PRESET_ID_KEY], identity)
+        self.lib.rename("Clean", "Sparkle")
+        reopened = library.RigLibrary(self.root)
+        self.assertEqual(reopened.identify("Sparkle")[0], identity)
+        self.assertEqual(reopened.resolve_identity(identity), "Sparkle")
+        # Uploading a document copied from the disk cannot claim its old identity.
+        body = pathlib.Path(self.root, "Sparkle.json").read_bytes()
+        reopened.put("Sparkle", body)
+        newer, visible = reopened.identify("Sparkle")
+        self.assertNotEqual(newer, identity)
+        self.assertIsNone(reopened.resolve_identity(identity))
+        self.assertNotIn(library.PRESET_ID_KEY, visible["meta"])
+        reopened.delete("Sparkle")
+        self.assertIsNone(reopened.resolve_identity(newer))
+
+
+class PresetCommits(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.rigs = pathlib.Path(directory.name, "rigs")
+        self.state = pathlib.Path(directory.name, "state")
+        self.lib = self.open_library()
+        self.lib.put("Clean", json.dumps(document("Clean", revision=1)).encode())
+        self.version = self.lib.version("Clean")
+        self.history = {"undo": [{"delta": {"fields": {"revision": [1, 2]}}}], "redo": []}
+        self.path = self.state / "history" / "Clean.json"
+
+    def open_library(self):
+        return library.RigLibrary(self.rigs, state_root=self.state)
+
+    def commit(self, revision=2):
+        body = json.dumps(document("Clean", revision=revision)).encode()
+        return self.lib.commit_preset("Clean", body, self.history, self.version)
+
+    def test_failure_before_the_recovery_record_keeps_the_previous_pair(self):
+        with patch.object(library, "write_atomic_plain", side_effect=OSError("storage unavailable")):
+            with self.assertRaises(OSError):
+                self.commit()
+        restarted = self.open_library()
+        restarted.recover()
+        self.assertEqual(restarted.get("Clean")["revision"], 1)
+        self.assertFalse(self.path.exists())
+
+    def test_restart_finishes_a_commit_interrupted_between_the_two_files(self):
+        identity, _ = self.lib.identify("Clean")
+        self.history["edit_position"] = {"engine_run_id": "engine-A", "preset_id": identity, "position": 8}
+        with patch.object(self.lib, "_write_history", side_effect=OSError("interrupted publication")):
+            with self.assertRaises(OSError):
+                self.commit()
+        self.assertEqual(self.lib.get("Clean")["revision"], 2)
+        self.assertFalse(self.path.exists())
+        restarted = self.open_library()
+        restarted.recover()
+        restarted.recover()  # a clean startup has no effect on the committed pair
+        self.assertEqual(restarted.get("Clean")["revision"], 2)
+        self.assertEqual(restarted.identify("Clean")[0], identity)
+        self.assertEqual(json.loads(self.path.read_text()), self.history)
+        restored_history = history.History(self.path.parent)
+        restored_history.use("Clean")
+        self.assertEqual(restored_history.snapshot(), self.history)
+        self.assertEqual(list((self.state / "preset-commits").iterdir()), [])
+
+    def test_replay_commit_checks_identity_even_after_service_restart(self):
+        old_identity, _ = self.lib.identify("Clean")
+        self.lib.put("Clean", json.dumps(document("Clean", revision=5)).encode())
+        restarted = self.open_library()
+        body = json.dumps(document("Clean", revision=2)).encode()
+        self.assertFalse(restarted.commit_preset("Clean", body, self.history, restarted.version("Clean"),
+                                                 preset_id=old_identity))
+        self.assertEqual(restarted.get("Clean")["revision"], 5)
+        self.assertFalse(self.path.exists())
+
+    def test_replay_commit_checks_a_concurrent_save_of_the_same_preset(self):
+        identity, _ = self.lib.identify("Clean")
+        _, version, baseline, _, _ = self.lib.replay_base(identity)
+        self.assertTrue(self.commit(revision=9))
+        candidate = json.dumps(document("Clean", revision=2)).encode()
+        self.assertFalse(self.lib.commit_preset("Clean", candidate, self.history, version,
+                                                preset_id=identity, baseline=baseline))
+        self.assertEqual(self.lib.get("Clean")["revision"], 9)
+
+    def test_rename_and_delete_own_the_durable_history(self):
+        self.assertTrue(self.commit())
+        self.lib.rename("Clean", "Sparkle")
+        renamed = self.path.with_name("Sparkle.json")
+        self.assertFalse(self.path.exists())
+        self.assertEqual(json.loads(renamed.read_text()), self.history)
+        self.lib.delete("Sparkle")
+        self.assertFalse(renamed.exists())
+
+    def test_recovery_after_both_projections_is_idempotent(self):
+        with patch.object(library.os, "unlink", side_effect=OSError("interrupted commit cleanup")):
+            with self.assertRaises(OSError):
+                self.commit()
+        self.assertEqual(json.loads(self.path.read_text()), self.history)
+        self.open_library().recover()
+        self.assertEqual(self.lib.get("Clean")["revision"], 2)
+        self.assertEqual(json.loads(self.path.read_text()), self.history)
+        self.assertEqual(list((self.state / "preset-commits").iterdir()), [])
+
+    def test_replacement_invalidates_an_older_autosave(self):
+        self.lib.put("Clean", json.dumps(document("Clean", revision=5)).encode())
+        self.assertFalse(self.commit())
+        self.assertEqual(self.lib.get("Clean")["revision"], 5)
+        self.assertFalse(self.path.exists())
+
+    def test_delete_cannot_be_undone_by_recovery_or_an_older_autosave(self):
+        with patch.object(self.lib, "_write_history", side_effect=OSError("interrupted publication")):
+            with self.assertRaises(OSError):
+                self.commit()
+        self.lib.delete("Clean")
+        self.open_library().recover()
+        self.assertFalse(self.commit())
+        self.assertEqual(self.lib.names(), [])
+
+    def test_equal_preset_content_can_commit_different_history(self):
+        self.assertTrue(self.commit(revision=1))
+        self.assertEqual(json.loads(self.path.read_text()), self.history)
 
 
 class Bank(unittest.TestCase):
@@ -213,7 +340,8 @@ def library_service(root):
     service.params_pending = {}
     service.log = logs.append
     service.logs = logs
-    service.cfg = types.SimpleNamespace(rigs_root=root, state_root=tempfile.mkdtemp())
+    service.cfg = config.Config()
+    service.cfg.rigs_root, service.cfg.state_root = root, tempfile.mkdtemp()
     service.status = {}
     service.bank_at = 0.0
     service.library = library.RigLibrary(root, log=logs.append)
@@ -225,9 +353,9 @@ def library_service(root):
     return service
 
 
-def request(method, name, body=b"", suffix=""):
+def request(method, name, body=b"", suffix="", headers=None):
     path = "/library/rigs/" + name.replace(" ", "%20") + suffix
-    return Request(method, path, {}, {}, body)
+    return Request(method, path, {}, headers or {}, body)
 
 
 class Routes(unittest.TestCase):
@@ -254,9 +382,29 @@ class Routes(unittest.TestCase):
         body = json.dumps(document("Big Hall")).encode()
         status, reply = self.service.handle_rig(request("PUT", "Big Hall", body))
         self.assertEqual((status, reply["replaced"]), (201, False))
-        status, doc = self.service.handle_rig(request("GET", "Big Hall"))
+        status, doc, headers = self.service.handle_rig(request("GET", "Big Hall"))
         self.assertEqual((status, doc["name"]), (200, "Big Hall"))
+        revision = next(row["revision"] for row in self.service.library.listing() if row["name"] == "Big Hall")
+        self.assertEqual(headers["ETag"], f'"{revision}"')
         self.assertEqual(self.service.handle_rig(request("GET", "Nope"))[0], 404)
+
+    def test_old_revision_cannot_replace_rename_delete_or_copy_the_new_file(self):
+        service = self.service
+        old = next(row["revision"] for row in service.library.listing() if row["name"] == "Lead")
+        body = json.dumps(document("Lead")).encode()
+        replace = lambda revision: service.handle_rig(request("PUT", "Lead", body, headers={"if-match": f'"{revision}"'}))
+        self.assertEqual(replace(old)[0], 201)
+        new = next(row["revision"] for row in service.library.listing() if row["name"] == "Lead")
+        self.assertNotEqual(new, old)  # even replacing with the same public document
+        self.assertEqual(replace(old)[0], 412)
+        self.assertEqual(service.handle_rig(request("POST", "Lead", json.dumps({"to": "Hot", "if_revision": old}).encode(),
+                                                    "/rename"))[0], 412)
+        self.assertEqual(service.handle_rig(request("DELETE", "Lead", json.dumps({"if_revision": old}).encode()))[0], 412)
+        copy = {"name": "Copied", "from": "Lead", "from_revision": old}
+        create = lambda fields: service.handle_new_rig(Request("POST", "/library/rigs", {}, {}, json.dumps(fields).encode()))
+        self.assertEqual(create(copy)[0], 412)
+        self.assertEqual(service.library.names(), ["Clean", "Lead"])
+        self.assertEqual(create({**copy, "from_revision": new})[0], 201)
 
     def test_put_invalidates_that_rigs_verdict_only(self):
         self.service.cost.verdicts.update({"Clean": {"verdict": "fits"}, "Lead": {"verdict": "fits"}})

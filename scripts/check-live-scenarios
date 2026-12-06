@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Check the D17 models and the exact traces displayed by the scenario viewer."""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+VERSION = "1.7.4"
+SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
+URL = f"https://github.com/tlaplus/tlaplus/releases/download/v{VERSION}/tla2tools.jar"
+ACTIONS = frozenset(("send", "admit", "adopt", "expire", "move", "adoptPhysical",
+                     "tick", "observe", "observeLocal", "lose", "restore", "resync", "save",
+                     "switchRig", "rejectLoad", "beginSave", "projectPreset", "projectHistory",
+                     "interruptSave", "recoverSave", "finishSave", "capturePlayback", "rebootPlayback",
+                     "toggleOutput", "toggleEffect", "renderOutput", "stopConsumer", "startConsumer",
+                     "replayEdit", "replacePreset", "classifyEdit", "acknowledgeEdit", "loseBatchTarget",
+                     "loseVoiceTarget", "rejectBatch", "refuseRecall", "finishCompile", "stageDocument",
+                     "rejectLateDocument", "moveExpressionBeforeEdit",
+                     "stageWarmSelection", "adoptSelection", "cancelSelection",
+                     "confirmBankSelection", "reorderBank", "beginLibraryWrite",
+                     "commitLibraryWrite", "commitLibraryBank", "firstUndo", "secondUndo",
+                     "adoptFirstUndo", "adoptSecondUndo", "rejectFirstUndo", "rejectSecondUndo",
+                     "confirmHistory", "saveHistory", "requestLibraryDelete", "saveLibraryRevision",
+                     "resolveLibraryDelete", "pressOutputHold", "adoptOutputHold", "resetHoldInput",
+                     "staleOutputRelease", "releaseOutputHold", "expireOutputHold", "pressEffectHold",
+                     "adoptEffectHold", "expireEffectHold", "releaseEffectHold", "staleEffectRelease",
+                     "refuseLegacyEvent", "sendPhysicalSelection", "refuseLegacyRigWrite", "refreshAssets",
+                     "requestMute", "adoptMute", "expireMute", "openTuner", "closeTunerLocally",
+                     "readTunerRevision", "refuseOldTuner",
+                     "queueTunerOpen", "dismissPendingTuner", "adoptBenchMute", "adoptPanic",
+                     "queueBenchRestore", "queueBenchPanic", "expireBenchPanic", "restoreBenchMute",
+                     "loseBypassFeedback", "restoreBypassFeedback", "readBypassOffer", "dropBypassClick",
+                     "sendBypassClick", "adoptBypassClick", "expireBypassClick"))
+ACTORS = frozenset(("Player", "ljoss", "rigpa", "Footswitch", "MIDI", "namchaind", "pedald", "Wi-Fi", "Audio"))
+INVARIANTS = ("AudioDeadline", "PhysicalPriority", "PresetIntegrity", "SavedPair", "IndependentPlayback",
+              "FeedbackSafety", "LoadScope", "DurableEditAcknowledgement", "ReplacementKeepsItsPreset", "BatchIsAtomic",
+              "CrossChainPreflight", "RecallUsesWorkingEdit", "StructuralReplayKeepsPresetExpression",
+              "SelectionRefusalKeepsSound", "BankPositionIsConfirmed", "CompoundSelectionFollowsCommits",
+              "HistoryFollowsAdoption")
+VIEW = {
+    "tick": int, "queued": list, "audible": int, "applied": int, "working": int,
+    "saved": int, "observed": int, "observedLocal": int, "link": str, "request": str,
+    "physical": str,
+    "load": int, "rig": str, "observedRig": str, "localRig": str,
+    "storage": str, "savedUndo": int, "checkpoint": int,
+    "dry": bool, "localDry": bool, "observedDry": bool, "effectBypass": bool,
+}
+FEED_VIEW = {"consumer": bool, "retained": bool, "covered": bool, "acknowledged": bool, "classified": bool}
+BATCH_VIEW = {key: int for key in ("delay", "savedDelay", "observedDelay", "localDelay", "audibleDelay")}
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def checker():
+    cache_dir = Path(tempfile.gettempdir()) / "pedal-tlc"
+    jar = Path(os.environ.get("TLA2TOOLS_JAR") or cache_dir / f"tla2tools-{VERSION}.jar").resolve()
+    if not jar.exists() and "TLA2TOOLS_JAR" not in os.environ:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=cache_dir, delete=False) as download:
+            name = Path(download.name)
+            try:
+                with urllib.request.urlopen(URL, timeout=30) as response:
+                    download.write(response.read(5 * 1024 * 1024))
+                download.flush()
+                require(hashlib.sha256(name.read_bytes()).hexdigest() == SHA256,
+                        "downloaded TLC JAR differs from pinned SHA-256")
+                name.replace(jar)
+            finally:
+                name.unlink(missing_ok=True)
+    require(hashlib.sha256(jar.read_bytes()).hexdigest() == SHA256,
+            f"{jar} differs from the pinned TLC {VERSION} artifact")
+    return jar
+
+
+def read_case(path):
+    case = json.loads(path.read_text())
+    require(set(case) == {"id", "title", "goal", "endTick", "leaseEnd", "events", "steps"},
+            "expected id, title, goal, endTick, leaseEnd, events and steps")
+    require(case["id"] == path.stem and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", path.stem),
+            "case ID must match its slug filename")
+    require(all(isinstance(case[key], str) and case[key].strip() for key in ("title", "goal")),
+            "case title and goal are required")
+    end, lease = case["endTick"], case["leaseEnd"]
+    require(type(end) is int and type(lease) is int and 0 < lease < end <= 20,
+            "require 0 < leaseEnd < endTick <= 20")
+    events = case["events"]
+    require(isinstance(events, list) and bool(events)
+            and len(events) == len(set(events)) and set(events) <= ACTIONS,
+            "events must be unique supported model actions")
+    fields = VIEW | FEED_VIEW if "replayEdit" in events else VIEW
+    if {"stageDocument", "stageWarmSelection"} & set(events):
+        require("rejectLateDocument" in events, "document adoption needs a playback expiry action")
+        if "stageDocument" in events:
+            require("finishCompile" in events, "cold document adoption needs a compile action")
+        fields = fields | {"preparation": str}
+        if "replayEdit" in events:
+            fields = fields | {"expression": int, "workingExpression": int, "savedExpression": int}
+    if "refuseRecall" in events:
+        require({"switchRig", "replayEdit"} <= set(events), "recall needs switching and edit replay")
+        fields = fields | {"recall": str, "recallWorking": int, "recallSaved": int}
+    if "reorderBank" in events:
+        require({"adoptSelection", "cancelSelection", "confirmBankSelection"} <= set(events),
+                "bank reordering needs selection adoption, cancellation and confirmation")
+        fields = fields | {"bankRevision": int, "bankPosition": int, "bankRig": str}
+    if "refuseLegacyEvent" in events:
+        require({"sendPhysicalSelection", "stageWarmSelection", "adoptSelection",
+                 "refuseLegacyRigWrite", "refreshAssets"} <= set(events),
+                "the compatibility case needs both write guards, a refresh and a physical selection")
+        fields = fields | {"legacyRefused": bool, "legacyRigWriteRefused": bool, "assetsRefreshed": bool}
+    if "commitLibraryBank" in events:
+        require({"beginLibraryWrite", "commitLibraryWrite", "adoptSelection", "stageDocument"} <= set(events),
+                "compound selection needs file and bank commits before a cold selection")
+        fields = fields | {"libraryWrite": str, "libraryBank": str}
+    if "resolveLibraryDelete" in events:
+        require({"requestLibraryDelete", "saveLibraryRevision"} <= set(events),
+                "conditional deletion needs a captured revision and a competing save")
+        fields = fields | {"libraryWrite": str, "libraryBank": str, "libraryRevision": int,
+                           "requestedLibraryRevision": int}
+    if "adoptOutputHold" in events:
+        require({"pressOutputHold", "releaseOutputHold", "expireOutputHold"} <= set(events),
+                "a momentary route needs press, release and expiry")
+        fields = fields | {"inputSession": int, "outputHold": str, "staleRelease": bool}
+    if "adoptMute" in events:
+        require({"requestMute", "expireMute", "renderOutput"} <= set(events),
+                "mute needs an intent, expiry and output rendering")
+        fields = fields | {"muted": bool, "muteRequest": str, "localMuted": bool, "observedMuted": bool}
+    if "adoptBenchMute" in events:
+        require({"adoptPanic", "restoreBenchMute", "renderOutput"} <= set(events),
+                "bench mute needs competing panic, conditional restore and output rendering")
+        fields = fields | {"muted": bool, "localMuted": bool, "observedMuted": bool,
+                           "masterRevision": int, "benchReceipt": int, "benchRestore": str}
+        if "queueBenchRestore" in events:
+            require({"queueBenchPanic", "expireBenchPanic"} <= set(events),
+                    "queued restore needs competing panic admission and expiry")
+            fields = fields | {"panicQueued": bool}
+    if "readBypassOffer" in events:
+        require({"loseBypassFeedback", "restoreBypassFeedback", "dropBypassClick", "sendBypassClick",
+                 "adoptBypassClick", "expireBypassClick", "renderOutput"} <= set(events),
+                "a bypass offer needs feedback loss, recovery, a fresh click and expiry")
+        fields = fields | {"bypassReady": bool, "bypassFeedback": bool, "bypassIntent": str}
+    if "openTuner" in events:
+        require({"closeTunerLocally", "refuseOldTuner", "renderOutput", "switchRig"} <= set(events),
+                "tuner needs local dismissal, stale intent, output and preset selection")
+        fields = fields | {"tunerOn": bool, "tunerRevision": int, "staleTunerRefused": bool}
+        if "readTunerRevision" in events:
+            fields = fields | {"observedTunerRevision": int}
+        if "queueTunerOpen" in events:
+            require("dismissPendingTuner" in events, "a queued open needs a dismissal")
+            fields = fields | {"tunerOpening": bool, "tunerOpenCancelled": bool}
+    if "adoptEffectHold" in events:
+        require({"pressEffectHold", "releaseEffectHold", "expireEffectHold", "staleEffectRelease"} <= set(events),
+                "a held effect needs press, release, expiry and a stale release")
+        fields = fields | {"effectHold": str, "effectHoldLoad": int, "oldEffectIgnored": bool}
+    if "confirmHistory" in events:
+        require({"firstUndo", "adoptFirstUndo", "rejectFirstUndo", "saveHistory"} <= set(events),
+                "history needs a request, renderer outcome, and separate working and saved results")
+        fields = fields | {"historyHead": int, "historyFirst": str, "historySecond": str, "historyConsumer": bool}
+    if "rejectBatch" in events:
+        fields = fields | BATCH_VIEW
+    if "loseVoiceTarget" in events:
+        require("rejectBatch" in events, "cross-chain model needs the batch rejection action")
+        fields = fields | {"voiceReady": bool, "queuedDelay": list}
+    steps = case["steps"]
+    require(isinstance(steps, list) and len(steps) > 1, "require initial state and a trace")
+    view, trace = {}, []
+    for index, step in enumerate(steps):
+        require(set(step) == {"event", "actor", "note", "state"}, f"step {index} has missing fields")
+        event = step["event"]
+        require(event in events if index else event == "init", f"step {index} event is unsupported")
+        require(step["actor"] in ACTORS, f"step {index} actor is unsupported")
+        require(isinstance(step["note"], str) and step["note"].strip(), f"step {index} note is empty")
+        require(isinstance(step["state"], dict) and set(step["state"]) <= fields.keys(),
+                f"step {index} has invalid view fields")
+        view.update(step["state"])
+        require(set(view) == fields.keys() and all(type(view[key]) is kind for key, kind in fields.items()),
+                f"step {index} must project the complete view")
+        require(all(type(gain) is int for gain in view["queued"]), f"step {index} has invalid blocks")
+        if "queuedDelay" in view:
+            require(len(view["queuedDelay"]) == len(view["queued"])
+                    and all(type(delay) is int for delay in view["queuedDelay"]),
+                    f"step {index} must label each queued block with its vocal delay")
+        for key in ("link", "request", "physical", "storage"):
+            require(re.fullmatch("[a-z]+", view[key]), f"step {index} has invalid {key}")
+        trace.append({"event": event, "view": view.copy()})
+    return case, trace
+
+
+def tla(value):
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, dict):
+        return "[" + ", ".join(f"{key} |-> {tla(item)}" for key, item in value.items()) + "]"
+    if isinstance(value, list):
+        return "<<" + ", ".join(map(tla, value)) + ">>"
+    return json.dumps(value)
+
+
+def run_case(path, jar):
+    case, trace = read_case(path)
+    events = "{" + ", ".join(map(tla, case["events"])) + "}"
+    bindings = f"""----------------------------- MODULE Scenario -----------------------------
+EXTENDS LiveControl
+CaseEvents == {events}
+CaseEnd == {case["endTick"]}
+CaseLease == {case["leaseEnd"]}
+CaseWitness ==
+""" + "<<\n" + ",\n".join(map(tla, trace)) + "\n>>\n" + "=" * 76 + "\n"
+    constants = """CONSTANTS
+    Events <- CaseEvents
+    EndTick <- CaseEnd
+    LeaseEnd <- CaseLease
+    Witness <- CaseWitness
+"""
+    checks = "INVARIANTS " + " ".join(INVARIANTS) + "\n"
+    with tempfile.TemporaryDirectory(prefix="pedal-scenario-") as work:
+        directory = Path(work)
+        shutil.copy2(REPO / "scenarios" / "LiveControl.tla", directory)
+        (directory / "Scenario.tla").write_text(bindings)
+        recovery = "recoverSave" in case["events"]
+        feed = "replayEdit" in case["events"]
+        model = "FeedSpec" if feed else "RecoverySpec" if recovery else "Spec"
+        for name, spec in (("model", model), ("viewer", "TraceSpec")):
+            config = constants + f"SPECIFICATION {spec}\n" + checks
+            if name == "viewer":
+                config += "INVARIANT TraceMatches\nPROPERTY TraceFinishes\n"
+            elif recovery:
+                config += "PROPERTY AcceptedCommitFinishes\n"
+            if feed:
+                config += "PROPERTY ReplayKeepsAudio\n"
+                if name == "model":
+                    config += "PROPERTY StableConsumerAcknowledges\n"
+            if "rebootPlayback" in case["events"]:
+                config += "PROPERTY PlaybackKeepsCommittedPair\n"
+            if "toggleOutput" in case["events"]:
+                config += "PROPERTY OutputRouteIsIndependent BypassKeepsCommittedPair\n"
+            if "adoptOutputHold" in case["events"]:
+                config += "INVARIANT OutputHoldIsScoped\nPROPERTY BypassKeepsCommittedPair OutputHoldKeepsQueuedAudio\n"
+            if "adoptEffectHold" in case["events"]:
+                config += "INVARIANT EffectHoldIsScoped\nPROPERTY EffectHoldKeepsSavedAndQueued\n"
+            if "refuseRecall" in case["events"]:
+                config += "PROPERTY RefusalKeepsPlayback\n"
+            if {"stageDocument", "stageWarmSelection"} & set(case["events"]):
+                config += "PROPERTY DocumentRequiresStaging ExpiredUndeliveredDocumentHasNoEffect\n"
+            if "adoptSelection" in case["events"]:
+                config += "PROPERTY SelectionAdoptionIsScoped\n"
+            if "refuseLegacyEvent" in case["events"]:
+                config += "PROPERTY LegacyEventKeepsPedalState LegacyRigWriteKeepsPedalState AssetRefreshKeepsPedalState\n"
+            if "adoptMute" in case["events"]:
+                config += "PROPERTY MuteKeepsPresetAndBypass ExpiredMuteKeepsPlayback\n"
+            if "adoptBenchMute" in case["events"]:
+                config += "PROPERTY BenchRestoreRequiresCurrentReceipt BenchConflictKeepsOutput BenchMuteKeepsPresetAndQueue\n"
+            if "queueBenchRestore" in case["events"]:
+                config += "PROPERTY BenchPanicSupersedesQueue SupersededBenchRestoreStaysTerminal\n"
+            if "readBypassOffer" in case["events"]:
+                config += "PROPERTY BypassFeedbackCannotReplayIntent BypassRenewalKeepsSentDeadline BypassAdoptionNeedsFreshAction\n"
+            if "openTuner" in case["events"]:
+                config += "PROPERTY TunerKeepsPresetAndRoute OldTunerIntentKeepsPlayback SelectionKeepsTuner\n"
+            if "queueTunerOpen" in case["events"]:
+                config += "INVARIANT CancelledTunerStaysOff\n"
+            if "reorderBank" in case["events"]:
+                config += "PROPERTY BankChangesKeepPlayback\n"
+            if "resolveLibraryDelete" in case["events"]:
+                config += "INVARIANT ConditionalLibraryChange\n"
+            if {"commitLibraryBank", "resolveLibraryDelete"} & set(case["events"]):
+                config += "PROPERTY CompoundCommitsAreIndependentOfPlayback\n"
+            if "confirmHistory" in case["events"]:
+                config += "PROPERTY HistoryHeadMovesOnConfirmation\nPROPERTY HistoryRecoveryKeepsPlayback\n"
+            (directory / "Scenario.cfg").write_text(config)
+            result = subprocess.run(
+                ["java", "-XX:+UseParallelGC", "-cp", str(jar), "tlc2.TLC",
+                 "-workers", "1", "-deadlock", "Scenario.tla"],
+                cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, timeout=45, check=False,
+            )
+            if result.returncode or "Model checking completed. No error has been found." not in result.stdout:
+                raise ValueError(f"{name} check failed\n{result.stdout}")
+            states = next(line for line in reversed(result.stdout.splitlines()) if "distinct states found" in line)
+            print(f"{case['id']} {name}: {states}", flush=True)
+
+
+def main():
+    paths = sorted((REPO / "scenarios" / "cases").glob("*.json"))
+    require(paths, "no live-control scenarios found")
+    ids = json.loads((REPO / "scenarios" / "catalogue.json").read_text())
+    require(len(ids) == len(set(ids)) and set(ids) == {path.stem for path in paths},
+            "catalogue must register every case file exactly once")
+    jar = checker()
+    failed = False
+    for path in paths:
+        try:
+            run_case(path, jar)
+        except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
+            print(f"{path.stem}: {error}", file=sys.stderr)
+            failed = True
+    return int(failed)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (ValueError, TypeError, OSError) as error:
+        sys.exit(f"check-live-scenarios: {error}")

@@ -1,0 +1,126 @@
+{
+  "id": "timed-warm-selection",
+  "title": "A warm preset takes over in time",
+  "goal": "Switch to prepared Lead and show when the first affected block reaches playback.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "send",
+    "adoptSelection",
+    "cancelSelection",
+    "rejectLateDocument",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal",
+    "stageWarmSelection"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing and Lead is ready in the warm set.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "savedUndo": 0,
+        "storage": "idle",
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "observedLocal": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "Footswitch",
+      "note": "The player selects Lead from the current load.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "stageWarmSelection",
+      "actor": "namchaind",
+      "note": "The engine asks the warm renderer to release Lead so that it can take over.",
+      "state": {
+        "request": "admitted",
+        "preparation": "staged"
+      }
+    },
+    {
+      "event": "adoptSelection",
+      "actor": "namchaind",
+      "note": "The renderer checks the remaining playback time and adopts Lead under a new load. Clean's buffered audio is still ahead of it.",
+      "state": {
+        "load": 2,
+        "rig": "Lead",
+        "request": "applied",
+        "preparation": "installed",
+        "applied": 8,
+        "queued": [
+          4,
+          8
+        ],
+        "working": 8,
+        "saved": 8
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss shows the confirmed selection and its preset.",
+      "state": {
+        "observed": 8,
+        "observedRig": "Lead"
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel shows the same adopted selection.",
+      "state": {
+        "observedLocal": 8,
+        "localRig": "Lead"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The already queued Clean block plays first.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          8
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The first block affected by the switch reaches the output.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 8
+      }
+    }
+  ]
+}

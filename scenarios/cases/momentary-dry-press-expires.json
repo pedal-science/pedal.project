@@ -1,0 +1,97 @@
+{
+  "id": "momentary-dry-press-expires",
+  "title": "A momentary dry press misses its playback window",
+  "goal": "Keep processed output when queued audio makes a temporary route change too late.",
+  "endTick": 4,
+  "leaseEnd": 2,
+  "events": [
+    "pressOutputHold",
+    "adoptOutputHold",
+    "expireOutputHold",
+    "releaseOutputHold",
+    "renderOutput",
+    "tick"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing with one processed block queued.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "inputSession": 1,
+        "outputHold": "idle",
+        "staleRelease": false
+      }
+    },
+    {
+      "event": "pressOutputHold",
+      "actor": "MIDI",
+      "note": "The press requests a temporary dry route.",
+      "state": {
+        "outputHold": "pending"
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "Audio",
+      "note": "Another processed block is already queued before the press can take effect.",
+      "state": {
+        "queued": [
+          4,
+          4
+        ]
+      }
+    },
+    {
+      "event": "expireOutputHold",
+      "actor": "namchaind",
+      "note": "The dry change could no longer reach the output by its deadline.",
+      "state": {
+        "outputHold": "expired"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Processed output continues at the jack.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          4
+        ]
+      }
+    },
+    {
+      "event": "releaseOutputHold",
+      "actor": "MIDI",
+      "note": "The release clears the expired press.",
+      "state": {
+        "outputHold": "idle"
+      }
+    }
+  ]
+}

@@ -1,0 +1,162 @@
+{
+  "id": "cross-chain-target-unavailable",
+  "title": "The second chain cannot take the edit",
+  "goal": "Keep the guitar sound unchanged when the vocal delay cannot take its update. Physical control remains available.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "send",
+    "admit",
+    "adopt",
+    "expire",
+    "loseBatchTarget",
+    "rejectBatch",
+    "move",
+    "adoptPhysical",
+    "observe",
+    "observeLocal",
+    "tick",
+    "save",
+    "loseVoiceTarget"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean starts with guitar gain 4 and vocal delay at 12 samples.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "delay": 12,
+        "savedDelay": 12,
+        "observedDelay": 12,
+        "localDelay": 12,
+        "audibleDelay": 12,
+        "voiceReady": true,
+        "queuedDelay": [
+          12
+        ]
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "ljoss requests guitar gain 6 and vocal delay of 19 samples in one edit to the current load.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The engine reserves room for every value and one complete applied outcome.",
+      "state": {
+        "request": "admitted"
+      }
+    },
+    {
+      "event": "loseVoiceTarget",
+      "actor": "namchaind",
+      "note": "The guitar target is ready. The renderer finds that the vocal delay cannot take the requested value.",
+      "state": {
+        "voiceReady": false
+      }
+    },
+    {
+      "event": "rejectBatch",
+      "actor": "namchaind",
+      "note": "The vocal preflight failure refuses the whole batch before the guitar plan changes.",
+      "state": {
+        "request": "unavailable"
+      }
+    },
+    {
+      "event": "move",
+      "actor": "MIDI",
+      "note": "The player moves expression on the gain control.",
+      "state": {
+        "physical": "pending"
+      }
+    },
+    {
+      "event": "adoptPhysical",
+      "actor": "namchaind",
+      "note": "Physical expression changes the guitar gain at the next usable boundary. The vocal delay is still 12 samples.",
+      "state": {
+        "physical": "applied",
+        "applied": 2,
+        "queued": [
+          4,
+          2
+        ],
+        "queuedDelay": [
+          12,
+          12
+        ]
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss shows the new physical gain alongside the original delay.",
+      "state": {
+        "observed": 2
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel shows the same result.",
+      "state": {
+        "observedLocal": 2
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The buffered block from before the physical movement reaches playback.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          2
+        ],
+        "queuedDelay": [
+          12
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The physical gain reaches playback with the original delay. The refused batch has no undo step.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 2,
+        "queuedDelay": []
+      }
+    }
+  ]
+}

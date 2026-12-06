@@ -1,0 +1,107 @@
+{
+  "id": "panic-supersedes-bench-mute",
+  "title": "Panic takes precedence over diagnostic mute",
+  "goal": "Keep the output silent when a bench measurement ends after the operator has requested panic.",
+  "endTick": 6,
+  "leaseEnd": 5,
+  "events": [
+    "adoptBenchMute",
+    "adoptPanic",
+    "restoreBenchMute",
+    "renderOutput",
+    "tick",
+    "observe",
+    "observeLocal"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing and one processed block is queued. The operator starts a noise measurement.",
+      "state": {
+        "tick": 0,
+        "queued": [4],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "muted": false,
+        "localMuted": false,
+        "observedMuted": false,
+        "masterRevision": 0,
+        "benchReceipt": 0,
+        "benchRestore": "idle"
+      }
+    },
+    {
+      "event": "adoptBenchMute",
+      "actor": "namchaind",
+      "note": "The renderer applies the measurement mute. The receipt records revision 1 and that the output was previously unmuted.",
+      "state": {"muted": true, "masterRevision": 1, "benchReceipt": 1}
+    },
+    {
+      "event": "renderOutput",
+      "actor": "namchaind",
+      "note": "A silent block joins the output queue behind the earlier processed block.",
+      "state": {"queued": [4, 0]}
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The processed block already in the queue plays through.",
+      "state": {"tick": 1, "queued": [0]}
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The first silent block reaches the output.",
+      "state": {"tick": 2, "audible": 0, "queued": []}
+    },
+    {
+      "event": "adoptPanic",
+      "actor": "namchaind",
+      "note": "The operator requests panic. The output stays muted and the master revision advances to 2.",
+      "state": {"masterRevision": 2}
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "The app sees that the output is muted.",
+      "state": {"observedMuted": true}
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The pedal display sees the same mute.",
+      "state": {"localMuted": true}
+    },
+    {
+      "event": "restoreBenchMute",
+      "actor": "namchaind",
+      "note": "Cleanup presents revision 1. The engine refuses the stale restore, and the bench reports the measurement as inconclusive.",
+      "state": {"benchRestore": "conflict"}
+    },
+    {
+      "event": "renderOutput",
+      "actor": "namchaind",
+      "note": "The panic remains in effect and the next output block is silent.",
+      "state": {"queued": [0]}
+    }
+  ]
+}

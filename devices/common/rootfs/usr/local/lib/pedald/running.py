@@ -9,6 +9,7 @@ document is what gets saved, so nothing here ever has to take a performance valu
 """
 
 import copy
+import hashlib
 import json
 
 from .resume import canonical, strip_ephemeral
@@ -19,6 +20,7 @@ NOT_VALUES = ("id", "type", "element", "role", "meta")
 LOADS = ("load", "switch", "startup", "reload")
 PERFORMANCE = "perf"
 FOREIGN = "foreign"
+UNVERIFIED = "unverified"
 
 
 def chains_of(document):
@@ -40,6 +42,11 @@ def values_of(node):
     return {key: value for key, value in node.items() if key not in NOT_VALUES}
 
 
+def same_target(a, b):
+    return (a.get("type") == b.get("type")
+            and (a.get("element") or a.get("id")) == (b.get("element") or b.get("id")))
+
+
 def same_value(a, b):
     """Bypass absent and bypass false mean the same thing, as does any parameter absent and null."""
     return (a or False) == (b or False) if isinstance(a, (bool, type(None))) and isinstance(b, (bool, type(None))) else a == b
@@ -53,7 +60,9 @@ def compare(a, b):
         structural = True
     for where in set(nodes_a) & set(nodes_b):
         one, other = nodes_a[where], nodes_b[where]
-        if any(one.get(field) != other.get(field) for field in NOT_VALUES):
+        # The engine writes out the default element ID when it serializes a loaded rig.
+        if ((one.get("element") or one.get("id")) != (other.get("element") or other.get("id"))
+                or any(one.get(field) != other.get(field) for field in NOT_VALUES if field != "element")):
             structural = True
         values_one, values_other = values_of(one), values_of(other)
         for param in set(values_one) | set(values_other):
@@ -69,6 +78,14 @@ def _shape(document):
     def graph(chain):
         rest = {key: value for key, value in chain.items() if key != "nodes"}
         rest["order"] = [node.get("id") for node in chain.get("nodes") or () if isinstance(node, dict)]
+        rest.setdefault("input_channel", 0)
+        rest.setdefault("output_channel", 0)
+        if isinstance(rest.get("connections"), list):
+            rest["connections"] = [
+                {"from_port": 0, "to_port": 0, **connection}
+                if isinstance(connection, dict) else connection
+                for connection in rest["connections"]
+            ]
         return rest
     chains = document.get("chains")
     if not isinstance(chains, list):
@@ -76,6 +93,24 @@ def _shape(document):
     top = {key: value for key, value in document.items() if key not in ("chains", "name")}
     top["chains"] = [graph(chain) for chain in chains if isinstance(chain, dict)]
     return canonical(top)
+
+
+def _document_form(document):
+    """The engine loads a bare graph as a single chain named main."""
+    if isinstance(document.get("chains"), list) or "nodes" not in document:
+        return document
+    graph_fields = {"nodes", "connections"}
+    chain = {"id": "main", **{key: value for key, value in document.items() if key in graph_fields}}
+    return dict({key: value for key, value in document.items() if key not in graph_fields}, chains=[chain])
+
+
+def edit_basis(document):
+    """The normalized graph and targets, independent of live parameter values and the preset name."""
+    document = _document_form(strip_ephemeral(document))
+    nodes = sorted(nodes_of(document).items(), key=lambda item: canonical(item[0]))
+    targets = [(chain, node, {field: spec.get(field) for field in NOT_VALUES if field != "element"},
+                spec.get("element") or node) for (chain, node), spec in nodes]
+    return hashlib.sha256(canonical([_shape(document), targets]).encode("utf-8")).hexdigest()
 
 
 def _set(node, param, value):
@@ -108,6 +143,9 @@ def _origin(frame_or_value):
 
 def _who(origin):
     """How an origin's changes are treated: performance, bookkeeping, foreign, or an edit."""
+    classified = origin.get("class")
+    if classified in ("edit", "performance"):
+        return classified
     client, tag = origin.get("client") or "", origin.get("tag") or ""
     if client == "pedald":
         return "performance" if tag.startswith("perf:") else "bookkeeping"
@@ -128,9 +166,13 @@ class Running:
         self.stored = None
         self.name = None
         self.seq = -1
+        self.load_id = None
+        self.retained_seen = 0
+        self.retained_covered = 0
         self.overlay = {}               # key -> PERFORMANCE or FOREIGN
         self.in_library = False
         self.saves_stopped = False      # a foreign structural change the overlay can't hold
+        self.recovery = None
 
     # ------------------------------------------------------------------ what views see
     @property
@@ -149,12 +191,18 @@ class Running:
     def savable(self):
         return self.in_library and not self.saves_stopped and self.stored is not None
 
+    def _follow_load(self, load_id):
+        if self.load_id != load_id:
+            self.retained_seen = self.retained_covered = 0
+        self.load_id = load_id
+
     # ------------------------------------------------------------------ the rig changing
     def _load(self, document, name):
         self.document = strip_ephemeral(document)
         self.name = name
         self.overlay = {}
         self.saves_stopped = False
+        self.recovery = None
         stored = self.read_stored(name) if name else None
         self.in_library = stored is not None
         # The engine's parse of the file, not the file: a saved rig is then what `rig.get` says.
@@ -166,6 +214,7 @@ class Running:
         document = strip_ephemeral(document)
         stored = self.read_stored(name) if name else None
         self.name, self.overlay, self.saves_stopped = name, {}, False
+        self.recovery = None
         self.in_library = stored is not None
         self.document = document
         if stored is None or _who(origin) != "edit":
@@ -234,7 +283,10 @@ class Running:
     def on_frame(self, frame):
         """One event from the engine. Anything older than the document in hand is ignored."""
         event = frame.get("event")
+        load_id = frame.get("load_id")
         if event == "rig.params":
+            if load_id is not None and load_id != self.load_id:
+                return Change("none")
             return self._params(frame)
         if event not in ("rig.replaced", "rig.patched"):
             return Change("none")
@@ -246,6 +298,7 @@ class Running:
         document = frame.get("document")
         if not isinstance(document, dict):
             return Change("none")
+        self._follow_load(load_id)
         if event == "rig.replaced":
             return self._replaced(document, frame)
         return self._merge(document, _origin(frame))
@@ -255,6 +308,21 @@ class Running:
         origin = _origin(frame)
         if frame.get("why") in LOADS:
             return self._load(document, name)
+        if frame.get("why") == "rename" and self.document is not None:
+            self.rename(name)
+            self.in_library = self.read_stored(name) is not None
+            return Change("bookkeeping")
+        if type(position := frame.get("edit_position")) is int and name == self.name:
+            # Only the retained feed writes this effect into the working preset and undo.
+            self.retained_seen = max(self.retained_seen, position)
+            document = strip_ephemeral(document)
+            old, new = nodes_of(self.document), nodes_of(document)
+            known = {key: why for key, why in self.overlay.items()
+                     if (where := key[:2]) in old and where in new and same_target(old[where], new[where])
+                     and same_value(old[where].get(key[2]), new[where].get(key[2]))}
+            self.document = document
+            self._retained_overlay(known)
+            return Change("none")
         if self.document is None or name != self.name:
             return self._replaced_by_another(document, name, origin)
         return self._merge(document, origin)
@@ -267,13 +335,18 @@ class Running:
         moved = {"edit": set(), "performance": set(), "foreign": set(), "bookkeeping": set()}
         before = None
         client = gesture = None
-        for value in frame.get("values") or ():
+        # A coalesced frame can have several values at one sequence and can list
+        # newer values first. Compare all of them to the state before this frame.
+        previous_seq = self.seq
+        values = sorted(frame.get("values") or (),
+                        key=lambda value: value["seq"] if isinstance(value.get("seq"), int) else -1)
+        for value in values:
             node_id = value.get("node")
             seq = value.get("seq")
             if isinstance(seq, int):
-                if seq <= self.seq:
+                if seq <= previous_seq:
                     continue
-                self.seq = seq
+                self.seq = max(self.seq, seq)
             if node_id is None:
                 continue                # runtime state, not in the document
             where = (value.get("chain") or "", node_id)
@@ -285,79 +358,106 @@ class Running:
             origin = _origin(value)
             who = _who(origin)
             _set(nodes[where], key[2], value.get("value"))
+            keys = {key}
+            if (peer := value.get("remove_param")) is not None:
+                nodes[where].pop(peer, None)
+                keys.add((*where, peer))
+            position = value.get("edit_position")
+            if type(position) is int:
+                # The coherent edit record owns this preset effect. This event is a view update.
+                self.retained_seen = max(self.retained_seen, position)
+                for changed in keys:
+                    self._mark(changed, self.document, stored_nodes, UNVERIFIED)
+                continue
             if who == "edit":
                 if before is None:
                     before = copy.deepcopy(self.stored)
                     stored_nodes = nodes_of(self.stored)
                 _set(stored_nodes[where], key[2], value.get("value")) if where in stored_nodes else None
-                self.overlay.pop(key, None)
+                if peer is not None and where in stored_nodes:
+                    stored_nodes[where].pop(peer, None)
+                for changed in keys:
+                    self.overlay.pop(changed, None)
                 client, gesture = origin.get("client"), _gesture(origin)
             elif who == "performance":
-                self._mark(key, self.document, stored_nodes, PERFORMANCE)
+                for changed in keys:
+                    self._mark(changed, self.document, stored_nodes, PERFORMANCE)
             elif who == "foreign":
-                self._mark(key, self.document, stored_nodes, FOREIGN)
-            moved[who].add(key)
+                for changed in keys:
+                    self._mark(changed, self.document, stored_nodes, FOREIGN)
+            moved[who].update(keys)
         for kind in ("edit", "performance", "foreign", "bookkeeping"):
             if moved[kind]:
                 return Change(kind, moved[kind], before=before, client=client, gesture=gesture)
         return Change("none")
 
-    # ------------------------------------------------------------------ catching up
-    def catch_up(self, document, name, seq):
-        """`rig.get` after a reconnect or a `resync`, when events may have been missed. What differs
-        was somebody's, and nobody can say whose, so it counts as one edit, as the plan asks."""
-        self.seq = seq if isinstance(seq, int) else self.seq
-        if self.document is None or name != self.name:
-            return self._load(document, name)
-        return self._merge(document, {"client": "unknown"})
+    def _retained_overlay(self, known):
+        keys, self.saves_stopped = compare(self.stored, self.document)
+        self.overlay = {key: known.get(key, UNVERIFIED) for key in keys}
 
-    def start(self, document, name, seq, file_document, last_document, saved):
-        """The first look at the engine after pedald starts. `saved` is `state/resume.json`, read and
-        already matched against `last.json` (None if it didn't match). See "Resume"."""
+    def take_retained_preset(self, document, keys, structural=False):
+        """Update the working layer after replay without changing the live value."""
+        self.stored = document
+        if structural:
+            self._retained_overlay(self.overlay)
+        else:
+            nodes = nodes_of(document)
+            for key in keys:
+                self._mark(key, self.document, nodes, self.overlay.get(key, UNVERIFIED))
+        if self.recovery == "unverified" and not self.saves_stopped and UNVERIFIED not in self.overlay.values():
+            self.recovery = None
+
+    # ------------------------------------------------------------------ catching up
+    def catch_up(self, document, name, seq, load_id=None):
+        """A read after an event gap provides state, but cannot identify missed edits."""
+        played = strip_ephemeral(document)
+        same_load = name == self.name and load_id == self.load_id and self.document is not None
+        self.seq = seq if isinstance(seq, int) else self.seq
+        self._follow_load(load_id)
+        if same_load:
+            changed, structural = compare(self.document, played)
+            if not changed and not structural:
+                self.document = played
+                return Change("none")
+            known = {key: cause for key, cause in self.overlay.items() if key not in changed}
+            return self._restore(played, name, self.stored if self.in_library else None, known, None)
+        stored = self.read_stored(name) if name else None
+        return self._restore(played, name, stored, {}, None)
+
+    def start(self, document, name, seq, file_document, checkpoint, record, load_id=None, mode=None):
+        """Match recovered provenance against the observed sound, and keep the stored preset."""
         self.seq = seq if isinstance(seq, int) else -1
-        document = strip_ephemeral(document)
+        self._follow_load(load_id)
+        played = strip_ephemeral(document)
+        known = {}
+        if (record and record.get("rig") == name and isinstance(checkpoint, dict)
+                and compare(played, strip_ephemeral(checkpoint)) == (set(), False)):
+            for row in record.get("overlay") or ():
+                if (isinstance(row, (list, tuple)) and len(row) == 4
+                        and all(isinstance(value, str) for value in row)):
+                    known[tuple(row[:3])] = row[3]
+        return self._restore(played, name, file_document, known, mode)
+
+    def _restore(self, played, name, stored, known, mode):
         self.name = name
-        self.in_library = file_document is not None
-        self.saves_stopped = False
-        self.overlay = {}
-        if file_document is None:
-            self.document, self.stored = document, copy.deepcopy(document)
-            return Change("load")
-        if saved is not None and saved.get("rig") == name and last_document is not None:
-            self.document, self.stored = last_document, file_document
-            for row in saved.get("overlay") or ():
-                self.overlay[(row[0], row[1], row[2])] = row[3]
-            return self._merge(document, {"client": "unknown"})
-        # No record to trust: no value may be baked in, so each that differs from the file is a
-        # performance. The shape can't be a performance, and the engine's parse of a file differs from
-        # the file in ways that mean nothing (defaults written out), so the engine's shape is kept.
-        keys, _ = compare(file_document, document)
-        stored = copy.deepcopy(document)
-        file_nodes, stored_nodes = nodes_of(file_document), nodes_of(stored)
-        self.overlay = {}
-        for key in keys:
-            where = (key[0], key[1])
-            if where in file_nodes and where in stored_nodes:
-                _set(stored_nodes[where], key[2], file_nodes[where].get(key[2]))
-                self.overlay[key] = PERFORMANCE
-        self.document, self.stored = document, stored
+        self.document = played
+        self.in_library = stored is not None
+        self.stored = copy.deepcopy(_document_form(stored) if stored is not None else played)
+        keys, structural = compare(self.stored, played)
+        self.overlay = {key: known.get(key, UNVERIFIED) for key in keys}
+        self.saves_stopped = structural
+        self.recovery = "unverified" if structural or UNVERIFIED in self.overlay.values() else mode
         return Change("load")
 
     # ------------------------------------------------------------------ what pedald itself decides
-    def resume_record(self, written):
-        """What `state/resume.json` holds, given the canonical form of `last.json` as written."""
-        return {"rig": self.name, "overlay": [[*key, why] for key, why in sorted(self.overlay.items())]}
-
     def with_overlay(self, stored):
         """A stored document with the overlay's played values on top: what undo publishes."""
         document = copy.deepcopy(stored)
         played, target = nodes_of(self.document), nodes_of(document)
-        for key in list(self.overlay):
+        for key in self.overlay:
             where = (key[0], key[1])
-            if where in played and where in target:
+            if where in played and where in target and same_target(played[where], target[where]):
                 _set(target[where], key[2], played[where].get(key[2]))
-            else:
-                self.overlay.pop(key)
         return document
 
     def set_stored(self, stored):

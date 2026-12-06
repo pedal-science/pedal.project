@@ -1,0 +1,172 @@
+{
+  "id": "momentary-effect-ends-with-its-load",
+  "title": "An effect hold ends at a preset change",
+  "goal": "Leave the new load's effect alone when a release arrives from an older hold.",
+  "endTick": 6,
+  "leaseEnd": 5,
+  "events": [
+    "pressEffectHold",
+    "adoptEffectHold",
+    "expireEffectHold",
+    "switchRig",
+    "staleEffectRelease",
+    "releaseEffectHold",
+    "renderOutput",
+    "tick"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing. An earlier processed block is queued.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "effectHold": "idle",
+        "effectHoldLoad": 0,
+        "oldEffectIgnored": false
+      }
+    },
+    {
+      "event": "pressEffectHold",
+      "actor": "MIDI",
+      "note": "The player holds the bypass of one effect on Clean.",
+      "state": {
+        "effectHold": "queued",
+        "effectHoldLoad": 1
+      }
+    },
+    {
+      "event": "adoptEffectHold",
+      "actor": "namchaind",
+      "note": "The renderer adopts temporary effect bypass for this load.",
+      "state": {
+        "effectHold": "held",
+        "effectBypass": true
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "Audio",
+      "note": "The bypassed effect changes the next block without changing the output route.",
+      "state": {
+        "queued": [
+          4,
+          5
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Clean's earlier block plays first.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          5
+        ]
+      }
+    },
+    {
+      "event": "switchRig",
+      "actor": "Footswitch",
+      "note": "Load Lead. The old hold ends and the saved settings for Lead play.",
+      "state": {
+        "effectHold": "stale",
+        "effectBypass": false,
+        "load": 2,
+        "rig": "Lead",
+        "saved": 8,
+        "working": 8,
+        "applied": 8
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The last block affected by the old hold reaches the output.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 5
+      }
+    },
+    {
+      "event": "pressEffectHold",
+      "actor": "MIDI",
+      "note": "A new press targets Lead's effect.",
+      "state": {
+        "effectHold": "queued",
+        "effectHoldLoad": 2
+      }
+    },
+    {
+      "event": "adoptEffectHold",
+      "actor": "namchaind",
+      "note": "The new hold is adopted for Lead.",
+      "state": {
+        "effectHold": "held",
+        "effectBypass": true
+      }
+    },
+    {
+      "event": "staleEffectRelease",
+      "actor": "pedald",
+      "note": "A release from Clean cannot change the new hold.",
+      "state": {
+        "oldEffectIgnored": true
+      }
+    },
+    {
+      "event": "releaseEffectHold",
+      "actor": "MIDI",
+      "note": "The matching release restores Lead's effect.",
+      "state": {
+        "effectHold": "released",
+        "effectBypass": false
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "Audio",
+      "note": "Lead renders with the effect restored.",
+      "state": {
+        "queued": [
+          8
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Lead's processed audio reaches the jack.",
+      "state": {
+        "tick": 3,
+        "queued": [],
+        "audible": 8
+      }
+    }
+  ]
+}

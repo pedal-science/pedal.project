@@ -1,0 +1,173 @@
+{
+  "id": "library-create-and-select-in-time",
+  "title": "A preset is stored and selected in time",
+  "goal": "Confirm the new preset only after the preset and bank commits and renderer adoption.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "send",
+    "adoptSelection",
+    "cancelSelection",
+    "rejectLateDocument",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal",
+    "admit",
+    "finishCompile",
+    "stageDocument",
+    "beginLibraryWrite",
+    "commitLibraryWrite",
+    "commitLibraryBank"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is confirmed and playing. Lead is the name the player will give the new preset.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "savedUndo": 0,
+        "storage": "idle",
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "observedLocal": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle",
+        "libraryWrite": "idle",
+        "libraryBank": "idle"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "The player asks the pedal to create Lead and switch to it.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "beginLibraryWrite",
+      "actor": "pedald",
+      "note": "The file worker starts writing the preset while Clean keeps playing.",
+      "state": {
+        "libraryWrite": "writing"
+      }
+    },
+    {
+      "event": "commitLibraryWrite",
+      "actor": "pedald",
+      "note": "The new preset file is committed.",
+      "state": {
+        "libraryWrite": "committed"
+      }
+    },
+    {
+      "event": "commitLibraryBank",
+      "actor": "pedald",
+      "note": "The bank stores the position for the new preset.",
+      "state": {
+        "libraryBank": "committed"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The original permit is still valid, so the engine prepares Lead.",
+      "state": {
+        "request": "admitted",
+        "preparation": "compiling"
+      }
+    },
+    {
+      "event": "finishCompile",
+      "actor": "namchaind",
+      "note": "The candidate is ready to stage.",
+      "state": {
+        "preparation": "ready"
+      }
+    },
+    {
+      "event": "stageDocument",
+      "actor": "namchaind",
+      "note": "Lead waits at the render boundary.",
+      "state": {
+        "preparation": "staged"
+      }
+    },
+    {
+      "event": "adoptSelection",
+      "actor": "namchaind",
+      "note": "Lead becomes the confirmed load. The queued Clean block will play first.",
+      "state": {
+        "preparation": "installed",
+        "request": "applied",
+        "load": 2,
+        "rig": "Lead",
+        "applied": 8,
+        "queued": [
+          4,
+          8
+        ],
+        "working": 8,
+        "saved": 8
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "The app shows Lead after the matching outcome.",
+      "state": {
+        "observed": 8,
+        "observedRig": "Lead"
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The local panel confirms the same load.",
+      "state": {
+        "observedLocal": 8,
+        "localRig": "Lead"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Clean's buffered block finishes playing.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          8
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The first Lead block reaches the output.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 8
+      }
+    }
+  ]
+}

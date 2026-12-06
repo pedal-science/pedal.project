@@ -59,7 +59,13 @@ class Follower:
         while not self._stopping.is_set():
             engine = EngineClient(self.host, self.port, self.token, timeout=5.0, client=self.client)
             try:
-                reply = engine.call("engine.subscribe", events=["rig", "params"], min_interval_ms=50, echo=True)
+                features = engine.hello().get("features", [])
+                exact_params = "live_params" in features
+                streams = ["rig", "params"]
+                if "output_bypass" in features:
+                    streams.append("state")
+                reply = engine.call("engine.subscribe", events=streams,
+                                    min_interval_ms=0 if exact_params else 50, echo=True)
                 if down:
                     self.log("following the engine again")
                 down = False

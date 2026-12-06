@@ -1,0 +1,101 @@
+{
+  "id": "bank-reorder-cancels-relative-selection",
+  "title": "Bank reorder cancels a pending step",
+  "goal": "Keep Clean playing when the renderer can withdraw the old relative step.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "send",
+    "adoptSelection",
+    "cancelSelection",
+    "rejectLateDocument",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal",
+    "stageWarmSelection",
+    "confirmBankSelection",
+    "reorderBank"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing and Lead is ready in the warm set.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "savedUndo": 0,
+        "storage": "idle",
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "observedLocal": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle",
+        "bankRevision": 1,
+        "bankPosition": 0,
+        "bankRig": "Clean"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "Footswitch",
+      "note": "The player steps to the next preset in the confirmed bank order.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "stageWarmSelection",
+      "actor": "namchaind",
+      "note": "The engine asks the warm renderer to release Lead so that it can take over.",
+      "state": {
+        "request": "admitted",
+        "preparation": "staged"
+      }
+    },
+    {
+      "event": "cancelSelection",
+      "actor": "namchaind",
+      "note": "The renderer confirms it has withdrawn the step before adoption.",
+      "state": {
+        "request": "superseded",
+        "preparation": "discarded"
+      }
+    },
+    {
+      "event": "reorderBank",
+      "actor": "pedald",
+      "note": "The new order puts Clean second. Both the selected preset and its audio stay the same.",
+      "state": {
+        "bankRevision": 2,
+        "bankPosition": 1
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The already queued Clean block reaches the output.",
+      "state": {
+        "tick": 1,
+        "queued": []
+      }
+    }
+  ]
+}

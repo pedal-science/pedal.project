@@ -38,6 +38,13 @@ namchainctl and pedald reach the daemon.
 
 History and undo, the tree-to-graph conversion and versions wait.
 
+**History and undo: superseded by D17 (2026-11-07).** The pedal keeps the undo history — one per rig,
+on the card, shared by every view — so ljoss has none of its own and C13 step 2 below is not built and
+will not be ([pedal-owns-state.md](pedal-owns-state.md), "One shared undo history, kept by the pedal").
+What this proposal did contribute to undo is the gesture tag: ljoss still sends `gesture:<uuid>` so
+that one gesture is one undo step on the pedal. The tree-to-graph conversion and the versions still
+wait.
+
 It is meant to:
 - optimise traffic to namchain
 - support undo/redo.
@@ -439,7 +446,11 @@ mentioned.
 2. **namchain: bypass as a ramp per block** (C4), built on step 1. ljoss then streams a bypass as a
    patch.
 3. **namchain: admission control** for what still runs two whole plans: rig switches, and D10.
-4. **ljoss: history and undo** (C13 step 2). Steps 1–3 don't affect it.
+4. **ljoss: history and undo** (C13 step 2). Steps 1–3 don't affect it. **Superseded by D17
+   (2026-11-07):** the pedal keeps the undo history, one per rig on the card
+   ([pedal-owns-state.md](pedal-owns-state.md)), so this step was not built and will not be. What
+   remains of it is the `gesture:<uuid>` tag ljoss sends with an edit, which is what makes one
+   gesture one undo step.
 
 ## Your decisions, 2026-10-01
 

@@ -6,6 +6,8 @@ stand and U8 is decided (both below). The firmware (`firmware/src/protocol.c`, f
 the bench loopback passed against the flashed firmware — its refusal check included — and the live
 pair holds a 2.0 session on vip. A different major is refused with `ERROR` rather than half-spoken.
 Evidence: [bench-results/2026-10-06-draft2-swap-bench.md](../bench-results/2026-10-06-draft2-swap-bench.md).
+Version 2.1 adds scoped event delivery and extended edge ages for momentary controls.
+The extension has local protocol and service test coverage. Hardware validation is pending.
 This is the contract for plan Phase 3 step 3, and it
 is kept here because both ends live here: the Pico firmware (`firmware/`) and the pedal service
 (Phase 3.2). The Core-side port is Phase 3 step 4 (see Transport); the port is not part of this
@@ -140,8 +142,8 @@ available only to whoever swaps the ends the other way round.
 | Type | Name | Direction | Payload |
 |---|---|---|---|
 | 0x01 | `HELLO` | Pico → Core | `ver_major`, `ver_minor`, `caps` u16 LE, `fw_version` str8 |
-| 0x02 | `WELCOME` | Core → Pico | `ver_major`, `ver_minor`, `heartbeat_ms` u16 LE, `service_version` str8 |
-| 0x03 | `EVENT` | Pico → Core | `seq`, `source`, `kind`, `a`, `b`, optional `edge_age_us` u16 LE |
+| 0x02 | `WELCOME` | Core → Pico | `ver_major`, `ver_minor`, `heartbeat_ms` u16 LE, `service_version` str8, optional nonzero input nonce u64 LE |
+| 0x03 | `EVENT` | Pico → Core | `seq`, `source`, `kind`, `a`, `b`, optional edge age u16 LE, extended age u32 LE, input nonce u64 LE |
 | 0x04 | `ACK` | Core → Pico | `seq` |
 | 0x05 | `STATE` | Core → Pico | `flags`, `rig_index` i8, `bank_index` i8, `bank_size` u8, `rig_name` str8 |
 | 0x06 | `PING` | either | `nonce` |
@@ -205,8 +207,9 @@ for a press and 0 for its release. Rig-switching footswitches (`cc` 81 and 82) f
 **press** once debounced (carrying the optional trailing `edge_age_us` u16 LE delta from the raw
 mechanical contact opening to debounce completion so the Core host can reconstruct the true press
 instant). Only the right-hand switch (`cc` 80, `BYPASS_SWITCH`) **takes a short press on release**,
-so a 1 s hold can send `bypass_toggle` without tapping first and its release sends 0 only; the
-service turns that into its tuner, which mutes the rig until there is a relay. The service's map
+so a 1 s hold can send `bypass_toggle` without tapping first and its release sends 0 only. The
+service toggles the [pedal's output route](pedal-service.md#the-relay-bypass-and-what-the-panel-shows).
+The service's map
 turns every `cc` and `pc` into an action (`pedal-service.md`); by default 80 is `rig_down`, 81
 `rig_up`, and 82 is the assignable one. A press on the pedal and the same controller from the MIDI
 Commander are then the same message, byte for byte apart from `source`. The semantic kinds stay for
@@ -221,20 +224,26 @@ Kind 0x12 exists only while the expression-jack debt entry survives.
 Events are the only thing here that is not idempotent, so:
 
 - **One `EVENT` is in flight at a time.** The Pico keeps it until it is `ACK`ed. If no `ACK`
-  arrives within 20 ms, it sends the same frame again, up to 5 times, then drops it and counts a
-  lost event. With one in flight, events arrive in the order they happened; with several, a
+  arrives within 20 ms, it sends the same event again with its accumulated age, up to 5 times,
+  then drops it and counts a lost event. With one in flight, events arrive in the order they happened; with several, a
   retransmitted one could land after a later one (`bypass_set` 1 after a 0, an old `cc` value
   after a new one).
-- **Behind it, the Pico queues** in order, 16 deep. When the queue is full, a new value for a
-  controller already waiting in it (`cc` *n*, `expression` *n*) replaces the waiting one, since
-  the newest value is the one that matters; anything else is dropped and counted. The firmware
-  has queued since the footswitches (2026-10-27); queued events go with the session, as the one in
-  flight does.
+- **Behind it, the Pico queues** in order, 16 deep. When the queue is full, a new `expression`
+  value for the same queued controller may replace it. Losing a CC because of overflow or
+  exhausted retries ends the session immediately and sends a new `HELLO`. A CC may be a release,
+  so the service uses this reset to unwind the old session's holds. Other dropped events are counted.
 - The Core **dedupes on `seq`**: a repeat of the last `seq` it applied is `ACK`ed again and not
   re-applied, so a lost `ACK` cannot double-step a rig. **The dedupe belongs to the session**: the
   Core forgets it when it sends `WELCOME`, because a Pico that reboots starts its `seq` again.
 - **An `EVENT` still unacknowledged when the session drops is dropped** and counted lost. It is
   not sent after the reconnect: a press must not act seconds after it was made.
+- Each `WELCOME` from a 2.1 service carries a new input nonce. A 2.1 Pico discards queued and
+  unacknowledged events when the nonce changes. It echoes the nonce in each new `EVENT`. The
+  service discards a frame with an earlier nonce before acknowledging or dispatching it. A legacy
+  unscoped frame remains eligible for legacy mappings. Momentary mappings require the scoped form.
+- The elapsed age includes time waiting for earlier acknowledgements and time before a retransmit.
+  The u16 age saturates at 65535 µs. Longer ages also include the u32 field. The scoped form always
+  includes both age fields and the nonce. This retains the shorter layouts for older peers.
 - `STATE` is idempotent. The Core sends it on every change, at least once a second, and after
   any `EVENT` — so the Pico converges after a link flap without any request. It is never
   acknowledged.
@@ -270,11 +279,12 @@ At 115200, 10 bits per byte:
 | Frame | Bytes | Time |
 |---|---|---|
 | `ACK`, `PING`, `PONG` | 7 | 0.6 ms |
-| `EVENT` | 11 | 1.0 ms |
+| Legacy `EVENT` without age | 11 | 1.0 ms |
+| Scoped `EVENT` with age and nonce | 25 | 2.2 ms |
 | `STATE`, 24-character rig name | 35 | 3.0 ms |
 | longest possible | 70 | 6.1 ms |
 
-Events add about a millisecond to D10's 50 ms; that budget belongs to the service and the
+Events add about one to two milliseconds to D10's 50 ms; that budget belongs to the service and the
 engine. Heartbeats at 250 ms with nothing else happening are about 0.4% of the link.
 
 ## Open, and deliberately not settled here

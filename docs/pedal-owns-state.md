@@ -1,12 +1,575 @@
-# The pedal owns its state; ljoss and rigpa become views; rigpa gets a 4.3″ layout
+# The pedal owns its state
 
-**Status:** approved by Rik, 2026-11-07, and recorded as D17 in [`plan.md`](../plan.md). This is
-the plan; where it stands is in `plan.md`'s "Next session starts with", not here.
+D17 moved live state and presets onto the pedal in November 2026. This plan revises how the pedal
+accepts changes, tells apps what happened, and recovers from failures. It records the agreed
+player-facing behaviour and the [implementation sequence](#implementation-milestones), with
+the starting point checked on 2026-11-27.
+The original decision and rollout are recorded [below](#original-d17-plan) and in the
+[project plan](../plan.md).
 
-## Context
+**In short.** D17 makes the pedal — `pedald` plus `namchaind` — the source of truth for rigs,
+banks, files and the catalogue; ljoss and rigpa are views that send edits and commands and are told
+what happened and why. This page is the revision plan for how that behaves under live control:
+ordering and conflicts, physical takeover, freshness and reconnection, preset saves and undo, the
+scenario catalogue and viewer, TLA+ checks, and the milestones O1–O5. The original D17 decision and
+rollout are kept below for the reasoning. **Read by task:** the milestone you are working on, then
+"State and ownership"; for a failure, the matching requirement in the first half.
 
-Today ljoss owns the rig documents and the engine is "a sink, not a mirror". The decision record
-behind that:
+---
+
+## Implementation plan
+
+### Player-facing requirements
+
+- **On a healthy link, live control should feel immediate.** Continue to support ljoss, rigpa,
+  footswitches and MIDI in any combination. A person can see which action took effect and hear it
+  within a useful time. Remote traffic, slow clients and preset writes must leave the local
+  controls and audio path responsive.
+- **When the link degrades, favour a predictable performance.** A stalled request can miss its
+  musical moment. Bound how late it can take effect. If an app loses a trustworthy view of the
+  pedal, make that visible, pause live control, and recover from the pedal's current state. The
+  player can keep using the pedal while the app reconnects.
+- **Physical movement takes over immediately.** When a mapped physical control moves a parameter
+  that ljoss is dragging, that movement wins and ends the app gesture for that parameter.
+- **Keep pedal bypass independent of presets.** Switching presets preserves whole-pedal bypass in
+  either position. Effect-block enablement is a separate control. A temporary effect adjustment
+  ends when the player switches away and selects that preset again.
+
+### State and ownership
+
+The source of truth for what the player **asked for** is initially the interface they used. The
+pedal owns what it **accepted**, what it **applied**, and what it **made durable**. Each UI can show
+its own pending intent and what it has most recently learned from the pedal. Other sources can
+act while that information is in transit. Even rigpa learns the outcome asynchronously.
+[Intended, operational and startup state in RFC 8342](https://www.rfc-editor.org/rfc/rfc8342.html#section-5)
+
+| Fact | Owner and meaning |
+|---|---|
+| Intent and receipt | The input device first knows the intent. The receiving pedal service can confirm receipt and identify the request. |
+| Admitted | The pedal has validated the command and allowed it to proceed. |
+| Published | `namchaind` has staged the change for the renderer. It may still expire, be superseded or fail before adoption. |
+| Applied | `namchaind`'s renderer has adopted a live change, such as starting a ramp or beginning a rig handover. For other commands, the service that owns the state reports the effect at its commit point. |
+| Audible | For a change to the output signal, the first affected frames have reached playback. Transition completion is a further observation. Previously rendered frames may still be queued after adoption. |
+| Working and saved preset | `pedald` tracks the preset resulting from applied edits, and which revision and undo history have been committed to nonvolatile storage. |
+| Restart checkpoint | `pedald` tracks the last coherent playback checkpoint committed to nonvolatile storage, including temporary performance settings and their provenance. |
+| Whole-pedal bypass | The pedal owns its independent bypass setting and reports the effective output route where it can observe it. The hardware can have a separate fault fallback. |
+| Observed | Each app holds a revisioned view of the pedal. Its pending requests, connection freshness and confirmed observations have distinct meanings. |
+
+Keep the two D17 endpoints. ljoss and rigpa send engine edits to `namchaind` and pedal commands to
+`pedald`. `pedald` interprets physical inputs received from the Pico over UART. Live effects from
+both endpoints go through the same ordering and adoption rules. `pedald` remains the owner of
+banks, library files, catalogue templates, presets and undo. The engine contract remains generic.
+[Engine protocol](../../namchain/docs/daemon.md) · [Pedal service](pedal-service.md) · [UART protocol](uart-protocol.md)
+
+```mermaid
+flowchart LR
+    Apps[ljoss and rigpa] -->|Engine edits| Control[namchaind control]
+    Apps -->|Pedal commands| Service[pedald]
+    Pico[Pico footswitch and MIDI events] --> Service
+    Service -->|Live commands| Control
+    Control -->|Validated handoff| Render[Renderer and playback queue]
+    Render -->|Adoption| Control
+    Control -->|Applied edit outcomes| Service
+    Service -->|Preset and checkpoint commits| Storage[Nonvolatile storage]
+```
+
+### Ordering and conflicting requests
+
+Use one request per live change or gesture sample and order the resulting mutations on the pedal.
+Start with a single authority on `namchaind`'s control side for live mutations, including those
+submitted by `pedald`. Validate the target and preconditions in the same order as publication.
+Carry the validity checks through the renderer handoff so queued work can still be withdrawn.
+Keep network handling, compilation, storage, and replies off the render thread. The renderer
+receives bounded work at an audio block boundary. Reserve control and handoff capacity for
+on-pedal and mapped MIDI inputs so remote traffic cannot crowd them out.
+
+In the per-edit lock design, the app acquires a lock from `namchaind`, submits the edit, and waits
+for application and release. The lock adds a round trip and lets a stalled client delay other
+writers until recovery or expiry. Physical takeover still needs to revoke the grant and fence late
+work. Pedal-side ordering gives the same serialization of mutations with a single request on the
+healthy path. First-valid ordering fits operations based on a known revision. Latest-eligible
+ordering fits replaceable samples of one gesture. App arrival order alone can turn delayed intent
+into a new action. A small internal queue can absorb scheduling variation. Give discrete actions
+an explicit outcome and keep queue age and size bounded.
+[Chubby lock sequencers](https://www.usenix.org/legacy/event/osdi06/tech/full_papers/burrows/burrows.pdf) · [HTTP `If-Match`](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1) · [ROS 2 history and lifespan](https://github.com/ros2/ros2_documentation/blob/jazzy/source/Concepts/Intermediate/About-Quality-of-Service-Settings.rst#qos-policies)
+
+- **Identify the request and what it can touch.** Carry a request ID, source and cause, action,
+  target, and any required revision, gesture and deadline. A live edit names the pedal, engine
+  run, stable rig ID and particular load of that rig. Each activation gets a new load ID. An old
+  sample for Clean cannot land on a second load of Clean after Clean → Lead → Clean. Use stable
+  path or node IDs within that context and invalidate them on replacement where applicable.
+- **Check the state on which the action depends.** Structural edits, relative operations, bank
+  changes and Undo/Redo need the relevant graph, value, bank or history revision that the player
+  acted on. A full-document edit needs a precondition covering everything it can overwrite. An
+  unrelated expression movement should leave an edit to a different control eligible. A conflict
+  leaves the current state intact and gives the app the information it needs to refresh.
+- **Order cross-service actions by their effects.** `pedald` serializes its bank/library mutations
+  and supplies their identities and revisions to live commands. For operations such as stepping in
+  a bank or deleting the active rig, carry the relevant selection revision and expected load to the
+  same live ordering point. Changes to those dependencies must participate in that order. A result
+  for a compound action must describe what actually happened in each domain.
+- **Coalesce replaceable motion.** Keep only the newest eligible pending sample of a gesture on a
+  target. Use gesture/sample ordering and the current authority for that target. As a starting rule
+  for two app gestures on one control, the first valid gesture from a shared control revision
+  claims it. A new deliberate gesture from the new revision can take over. Individual samples
+  from another or superseded gesture cannot claim the control. The first sample can carry the
+  start of the gesture in the same request.
+- **Keep slow preparation away from live activation.** Compile or warm rigs off the live path.
+  Revalidate prepared content and timing before publication and adoption. If a cold rig cannot
+  activate within the useful window, keep the current sound and report that the rig is preparing
+  or unavailable. Activation once ready requires a fresh request. Reuse the existing warm and
+  Lite-first handovers where they meet the same contract. [Rig switching strategy](rig-switch-strategies.md)
+
+### Physical takeover
+
+On the first valid mapped movement, advance the authority for that parameter and supersede the
+app gesture. The physical value becomes the target at the first available render boundary.
+Fence the interrupted gesture at admission and at adoption, including delayed starts based on
+the previous authority, already queued samples, and a late final sample on release. Apply the same
+rule to a concurrent rigpa drag. The app adopts the new value and can regain control with a new
+deliberate gesture based on that confirmed state. The next physical movement can take over again.
+Use the parameter's existing smoothing where appropriate, with takeover starting as soon as the
+movement arrives.
+
+For example, ljoss has set gain to 6 and a further sample for 7 is in flight. A MIDI expression
+pedal moves gain to 2. The renderer starts moving towards 2, and the pedal reports 7 as superseded.
+Already rendered gain-6 audio can still play out of the buffer. The most recent applied edit can
+save gain 6 into the preset while both apps show gain 2 as the live performance value.
+[QLab live adjustments and undo](https://qlab.app/docs/v5/scripting/osc-dictionary-v5/#live)
+
+Use the pedal's current mapping and input session for physical commands. A momentary hold has a
+press identity and target scope. Its release ends that hold. Define how held actions end on a rig
+switch or input disconnect, and validate repeated and late edges against the configured mapping.
+
+Give whole-pedal bypass its own state and action independent of the rig and its effect blocks.
+Track tuner, engine mute, requested pedal bypass and the effective audio route separately where
+the current implementation conflates them. A rig handover can proceed while the pedal is bypassed.
+Exiting bypass then plays the selected rig. Test the behaviour with the current output mechanism
+and with the relay where available. [Current bypass and relay design](pedal-service.md#the-relay-bypass-and-what-the-panel-shows)
+
+### Freshness, timeout and reconnection
+
+1. **Bound the age of live intent at the pedal.** Start with a short-lived, nonexclusive permit on
+   the pedal's monotonic clock, refreshed using acknowledgements of fresh state across the services
+   the action depends on. It can cover multiple requests during its lifetime. Use the permit that
+   was available when the action or sample was made. A later permit cannot renew an old intent.
+   This caps the age of eligible work without comparing clocks across devices.
+   Check expiry at admission and before the last reversible handoff. For a change to the output
+   signal, allow for the bounded output queue when checking whether the first affected frames can
+   play in time. If timely playback cannot be established, decline or expire the change before it
+   affects audio. A rig switch during bypass still has an adoption deadline and reports the
+   bypass route. Set useful windows per action class in the timing work below.
+   [Spot command expiry](https://dev.bostondynamics.com/python/bosdyn-client/src/bosdyn/client/robot_command.html#bosdyn.client.robot_command.ExpiredError)
+2. **Keep pending feedback distinct from confirmed state.** The drag handle can follow the
+   finger immediately. Its confirmed value follows the pedal's applied revision. A reply can
+   acknowledge receipt or staging. An applied outcome confirms adoption. A separate event can
+   report playback or save completion. Advance an app's confirmed revision with the state it
+   describes, even while another request is pending.
+3. **Suspend remote writes when the view or round trip becomes stale.** A socket can still send
+   while replies and state updates stall. Heartbeats tied to the state stream and permit renewal
+   also distinguish a quiet pedal from an unresponsive one. Show a clear "Pedal connection lost"
+   or "Reconnecting" state, label any last-known values as stale, and pause controls until
+   resynced. The pedal stops accepting remote mutations when freshness expires, even if packets
+   still arrive. Keep physical inputs and audio operating while the local services are healthy.
+   Keep the pedal list and ljoss's local Models & IRs library accessible.
+   [Yamaha QL StageMix reconnect behaviour](https://data.yamaha.com/files/download/other_assets/0/1238370/ql_stagemix_en_ug_v8_a0.pdf#page=98)
+4. **Distinguish timeout from refusal.** A lost reply can leave a request's outcome unknown even
+   after the sound changed. Keep a bounded, queryable outcome record indexed by request ID. A
+   duplicate returns the retained result or is rejected as too old, with no second mutation.
+   Use the same ID for a status inquiry. After outcome expiry or a restart, the app may know the
+   current state while the result of an old request remains unknown. Display that distinction.
+   Return a definite expiry or rejection only once that request can no longer change the pedal.
+   [gRPC deadline status](https://grpc.io/docs/guides/status-codes/#full-list-of-status-codes)
+5. **Reconnect by reading.** Invalidate expired gestures, and fence old commands by pedal,
+   service/engine run and session as applicable. Read a coherent snapshot with its stream cursors,
+   then catch up from those cursors before enabling edits. Correlate `namchaind` and `pedald` data
+   to the same load and epochs. A gap or epoch change requires a fresh snapshot when replay is
+   unavailable. Never replay a suspended drag or switch, or write a cached rig back on reconnect.
+   [Kubernetes list and watch](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)
+
+### Preset saves, undo and restart
+
+- **Carry the exact applied change and its purpose.** Each applied outcome records the command's
+  cause, load, class and normalized changes as an atomic revision. Distinguish preset edits,
+  temporary performance changes, whole-pedal actions, and bookkeeping. Set the class from the
+  authenticated action and its mapping. A multi-value change is one complete result, including
+  every value. Provide a recoverable ordered feed for preset edits to `pedald`. Retain outcomes
+  until a durable commit or classified recovery record covers them.
+  Reserve outcome capacity before admitting preset edits so a stalled consumer can make further
+  edits unavailable without affecting physical performance. If recovery cannot establish provenance,
+  surface the uncertainty and protect the preset. The apps can refresh from coalesced state updates
+  or a snapshot.
+- **Save the resulting preset revision and undo history together.** Once the edits settle, auto-save
+  the working preset and its corresponding history as one recoverable commit. A save failure means
+  that this commit failed to reach nonvolatile storage. The affected revision stays marked
+  unsaved, playback continues, and `pedald` retries on a bounded schedule. An older write or
+  acknowledgement cannot mark a newer revision saved. Switching away and back during the same run
+  uses the latest known working preset, including applied edits awaiting a write.
+- **One undo history per rig, shared by both apps.** Group the applied portion of one gesture into
+  one step. Retain the existing grouping for a run of untagged edits to one control with gaps under
+  1.5 s. Undo and Redo target the named rig load and expected history head, preserving any
+  still-valid performance settings over the edited preset. Cap history at **10,000 steps per rig**.
+  A longer history is impractical for a player to navigate.
+- **Checkpoint playback separately.** Commit a coherent restore record of the selected rig,
+  applied state and the origin of temporary values. Bound the checkpoint age under sustained
+  activity when storage is healthy. Perform the writes away from the control path. Restore the
+  last valid checkpoint on restart. The stored preset and undo come from their most recent
+  complete commit. If the checkpoint preserved an applied edit whose preset commit was
+  interrupted, recover it as a working edit only from a verified edit and history record.
+  Otherwise keep any valid recovered playback state separate and show its status. A missing or
+  incompatible checkpoint falls back to a valid stored preset and reports the recovery. Selecting
+  a preset again clears the preceding load's performance changes. [Existing save and resume design](pedal-service.md)
+
+### Structured scenario catalogue
+
+Keep a version-controlled catalogue of every identified scenario that matters to using the pedal.
+Start with schema-checked definitions under `pedal.project/scenarios/`. Give each case a stable ID
+shared by the viewer, TLA+ model and implementation tests. Record the player's goal, starting state,
+participating devices, inputs and faults, timing and allowed orderings, and expected per-step
+outcomes. Include what the player hears, what each app shows or can safely claim, and what the
+pedal has applied, saved or can resume. Record which rules explain each step. Add a distinct
+scenario or variant whenever a fault or ordering changes the experience or the safety of a
+player's action.
+
+| Initial cases to define | Coverage |
+|---|---|
+| Healthy edits and switches | Single and multi-value edits, continuous motion and structural changes, on-device and remote switches, adoption, old queued audio, ramp or crossfade, settled sound, and confirmation in multiple views. |
+| Physical takeover | MIDI expression takes over an app drag. Exercise old starts or samples in transport, queued at the renderer, and arriving after the app releases. Include a second deliberate app gesture. |
+| Concurrent controls | Same and separate targets in ljoss and rigpa. A structural edit competes with parameter motion. Two bank edits or Undo commands compete from the same revision. |
+| Target changes | Clean → Lead → Clean with an edit or Undo in flight. Removal or replacement of a block, active-rig deletion, and bank reorder during a relative selection. |
+| Footswitch and MIDI edges | Press and release of a momentary switch, repeated input, a rig switch while held, and a late release. Include the configured action and the mapping in effect. |
+| Bypass and effect enablement | Switch away and back with bypass engaged, then disengaged. Test a temporary block toggle separately and the return to the preset's block setting. |
+| Slow link and overload | Delay each direction independently, keep the TCP connection open, and saturate app traffic while playing locally. Exercise expiry before admission and after staging, busy results, and bounded motion coalescing. |
+| Unknown outcome | Lose a reply after a change, query or duplicate the ID, then try again after a newer local edit, the retention window, or a restart. |
+| Recovering applied edits | Stop `pedald` after an edit is admitted, apply an edit followed by physical movement, restart the consumer before and after the durable acknowledgement, and replay across a rig change. Fill retained edit capacity while continuing to play locally. Exercise recovery when a rig has been renamed, replaced or deleted and when the engine run ends before recovery. |
+| Reconnect | Recover while the player switches rigs or moves an expression controller. Test a stream gap, a restarted service or engine, an app waking from sleep, and snapshot/delta overlap. |
+| Local service and device loss | Lose UART, restart `pedald` while `namchaind` is still playing, then lose the engine or audio device. Show which local controls and output routes are available and which views have trustworthy state. |
+| Cold or unavailable rig | Miss the live activation window, run out of preparation capacity, or lose a model/IR. Check the sound while preparation is underway and on a fresh valid activation. |
+| Save and resume | Delay or fail a preset write, power off between commit steps, retry while a newer edit plays, and switch away before saving. Verify durable preset and undo, independent resume, and checkpoint progress during continuous performance. |
+| Mixed versions and multiple pedals | Reconnect after an upgrade or rollback, and switch between two pedals with the same rig names. Confirm that commands and observations stay scoped to their pedal and supported protocol. |
+
+Review coverage by input source, action, competing action, delivery fault, audio transition and
+persistence boundary. Keep materially different cases explicit and use the models to explore the
+interleavings within them. Record new cases as they are identified, including regressions found on
+the bench.
+
+### Interactive scenario viewer
+
+Build a graphical viewer in `pedal.project` driven by the catalogue. Show the pedal with its
+footswitches and rigpa display, a MIDI expression pedal and momentary footswitches, ljoss on an
+iPad-sized screen, and a shared event timeline. Include the relevant `pedald`, `namchaind`, link
+and storage events as they occur. Provide scenario selection, step forward and back, jump to a
+timeline event, and reset. Highlight the affected controls, displays and sound at each step.
+At the relevant events, show which component acted, what rule it applied, and why.
+
+Use Rik's sketch for the output buffer. Show a horizontal strip of consecutive audio blocks with
+a waveform in each. Put queued blocks to the left and the highlighted playback region to the
+right, with a vertical red line at the boundary and a headphones marker above playback. Label
+queued, audible and played blocks so their meaning is clear from the text as well as the colour.
+As the timeline advances, show which blocks cross the playback boundary.
+Show old blocks playing out, the first block affected by the new value or rig, and the crossfade
+or ramp through to completion. Show dry bypass or silence where the scenario calls for it.
+Distinguish modelled timing and a measured trace when both are available.
+
+### TLA+ and build verification
+
+Give each scenario a TLA+ specification and runnable TLC configuration, linked by its catalogue ID.
+Share transition rules so variants exercise the same control, render, client and persistence
+logic. Model the initial state, relevant bounds and faults, and allow the delivery orders that
+matter, including races between admission, adoption and playback. Check that each illustrated
+trace is admitted by the model and that its displayed state matches the checked state projection.
+Run the scenario's invariant checks across all of its permitted interleavings.
+[TLA+ specifications and finite models](https://lamport.azurewebsites.net/tla/high-level-view.html)
+
+Name and check the following properties where they apply.
+
+- **Target and revision.** Only an eligible request for the current run, load and relevant revisions
+  can take effect. A discrete request has at most one effect. Multi-value outcomes stay complete.
+- **Time and physical control.** A change expired or superseded before adoption contributes no
+  audio. A physical takeover fences every remaining sample of the interrupted gesture. Previously
+  rendered blocks leave the output queue in playback order.
+- **Bypass and persistence.** Rig selection preserves whole-pedal bypass. Performance state leaves
+  the preset and undo unchanged. A saved mark identifies a coherent committed preset/history pair.
+  Restart recovers a coherent committed state after any modelled write interruption.
+- **Edit replay.** An acknowledged feed position is covered by durable preset history or a
+  durable recovery classification. Replaying a covered outcome never adds a second undo step.
+  A full edit feed leaves the physical path eligible. A recovered edit cannot attach to a
+  different preset or target that reused a name.
+- **Client truth and progress.** A client advances its view only with the matching state and a
+  valid cursor. Control requires fresh feedback. Check progress under explicit assumptions about
+  a healthy link, available processing and storage, and enough time for work to complete. For
+  example, a recovered app eventually gets a current view and an eligible admitted operation
+  reaches an applied or terminal outcome.
+
+Use [`scripts/check-live-scenarios`](../scripts/check-live-scenarios) to validate the catalogue and
+run the pinned version of TLC for every registered case. Keep the check on the workstation or
+build worker in the normal local pedal test and image build paths, and in CI. Check the sources
+selected for the build, including locked image inputs. Fail the build on missing models or configured properties, mismatched viewer
+traces, property failure, or checker error or timeout. Report the scenario ID, property and
+counterexample when available.
+Use the same IDs for deterministic integration tests against the actual services and for bench
+evidence. TLC verifies the model's rules within its bounds. The integration and bench runs
+establish whether the implementation follows those rules and meets its real timing requirements.
+
+### Implementation milestones
+
+The first end-to-end slice is in the local working trees. Both apps negotiate guarded numeric
+gestures. The engine checks batches across chains and macro fan-out atomically, fences stale loads
+and interrupted gestures at adoption, and reports exact results. With retention enabled,
+`pedald` can recover those edits after a service restart and commit them with undo history.
+Playback has a separate checkpoint, software bypass has its own output route, and the
+[scenario catalogue](../scenarios/README.md) pairs checked models with viewer traces.
+Managed selection checks the target's latest
+edits before recall. The guarded structural path retains its applied effects across service
+restarts, and both app graph editors use it when the engine advertises the capability.
+The [project progress log](../plan.md#next-session-starts-with) records the tests already run.
+
+Work in dependency order, with each change exercised through the entry point the player uses.
+Keep the mutation inventory and scenario coverage current as each path moves over. Timing
+instrumentation can proceed alongside the software work. Keep the current compatibility mode
+during development and use milestone 6 to enable the revised contract on a pedal.
+
+| Order | Work and owners | Evidence before moving on |
+|---|---|---|
+| Start alongside the first change | `pedal.project` records each writer and its scenario coverage. `namchain`, `pedald` and the apps add timestamps for the action-to-sound and action-to-view paths. | The same request can be traced from input through adoption, playback and confirmation. Cases still awaiting bench evidence are identifiable by ID. |
+| First, verified locally | `namchain` retains exact structural outcomes. `pedald` replays them against the verified working preset and commits them with undo history. | The live fixture applies a graph edit between numeric edits across a service restart. It checks temporary expression, undo, working recall during storage failure and retry after a lost acknowledgement. |
+| Graph editors, verified locally | ljoss and rigpa submit graph changes with the permit for the confirmed revision. Rigpa's block bypass, model selections and discrete fields also use guarded document patches. | The app fixtures observe the adopted graph and keep the previous graph when delivery misses the window. The service fixture confirms that block bypass saves independently of the output route. |
+| Preset picking and bank reorder, verified locally | `pedald` uses the timed engine handoff for UART steps and preset picking in both apps. Bank order updates reconcile cancellation with the renderer. | Both apps follow confirmed selection. An expired request leaves the current sound playing. A reorder cannot silently retarget a pending step. |
+| Compound library operations, verified locally | `pedald` reserves the affected preset names, commits files off the control loop, and uses the original permit for create-and-select and active deletion. | A slow create can commit the preset and bank without switching. Normal create and active delete distinguish their durable commits from the renderer's adopted selection. |
+| Conditional library edits, verified locally | `pedald` checks the shown file revision under the writer lock for a conditional rename, delete, replacement or named copy. A copy from the playing preset can require its observed load and sequence. | Both apps preserve the revision shown when the player chose the action. A save racing Delete keeps the newer file, bank and playing load. A copy requested against the previous load is refused. |
+| Shared history, verified locally | `pedald` guards Undo and Redo by history head and playing revision. `namchaind` records the adopted result so `pedald` can replay it. Both apps submit the scope they observed. | ljoss and rigpa Undo and Redo a second client's edit on the same load. The service refuses a competing request against the old head and an expired request. Undo preserves the active expression overlay. A restart during a storage outage reconstructs one working history movement without replaying it through the renderer. |
+| Momentary output bypass, verified locally | UART 2.1 scopes input edges. An optional CC mapping holds dry output at the renderer, and both views show its confirmed state. | The hold survives a preset switch. An old release does not end a newer hold. Losing the input session or the owning control connection uncovers the current latch. |
+| Remote dry bypass, verified locally | ljoss keeps a short-lived offer for the displayed route, independent of preset selection. A press uses the offer available at the time of the press. | The isolated app and pedal fixture stalls route replies with other control paths live. A press during the pause stays discarded after recovery. [Scenario](../scenarios/cases/bypass-feedback-loss.json) |
+| Momentary effect bypass, verified locally | UART 2.1 carries the press and release for a block with one bypassable render node. `namchaind` applies the hold against the observed load and compiled plan. | The old hold ends on selection, a late release leaves the new effect alone, and connection loss releases an adopted hold. The renderer confirms the override separately from the preset and history. |
+| Guarded service writes, opt-in | `pedald` requires the revised HTTP contracts for selection, banks, history and preset library writes. UART stays on its own input path. | The service fixtures reject legacy writes and accept scoped requests. [The legacy event scenario](../scenarios/cases/legacy-http-event-refused.json) follows the refusal and a valid physical switch through the output buffer. |
+| Guarded engine rig writes, opt-in | `namchaind` requires a live handoff for legacy-compatible rig methods, with a service recall scope for retained selection. Mapped block toggles have a timed performance path. | With both gates active, the runtime fixture rejects direct legacy changes, applies a physical toggle and expression, and preserves load across rename and SIGHUP. [Engine contract](../../namchain/docs/daemon.md#guarded-structural-document-edit) |
+| Guarded mute and panic | `namchaind` checks the permit and confirms adoption at the output block. A chain mute also checks the playing load and plan. | The file-backend fixture verifies expiry, stale permits, silent samples during panic and dry output after unmute. [Scenario](../scenarios/cases/panic-preserves-dry-bypass.json) |
+| Diagnostic mute and restore | The bench waits for the master mute to reach the renderer and restores the previous setting conditional on the engine run and receipt revision. Panic can supersede a conditional unmute that the renderer has yet to claim. | The file backend and real-service fixture cover restore, refusal after a different master mute, and cancellation before a queued unmute produces audio. [Newer mute](../scenarios/cases/panic-supersedes-bench-mute.json) · [Queued restore](../scenarios/cases/panic-cancels-queued-bench-restore.json) |
+| Pedal-owned tuner | `namchaind` owns pitch detection and tuner mute separately from the preset, dry latch and master mute. `pedald` sends a guarded dismissal for a physical footswitch. Both apps read the same tuner. | The file backend detects A4 on the capture stream and produces silence while tuning. The live service fixture selects a preset with the tuner active, then dismisses it and rejects the older request. [Scenario](../scenarios/cases/pedal-tuner-spans-preset-switch.json) |
+| Release | The component owners close the remaining write paths. `pedal.project` pins and exercises the matching component set on the test pedal. | Model, viewer, runtime and hardware evidence cover the same material cases. Measured timing and a player walkthrough support the deployment decision. The previous component set can be restored. |
+
+Use milestones 1 and 2 throughout. Milestones 3–5 describe the implementation and fault tests for
+each path. Milestone 6 is the release gate. The first software changes can be verified in local
+fixtures while the test pedal is unavailable. Establish production timing windows and validate the
+physical controls and output jack on the pinned build before release.
+
+#### 1. Inventory the writers and establish timing measurements
+
+`pedal.project` owns the inventory and baseline. Instrumentation belongs in `namchain`, `pedald`
+and the apps.
+
+- Turn the inventory below into an implementation checklist. For each entry point, record the
+  action class, authenticated source, target identity, revisions, deadline or freshness rule,
+  side effects, terminal result, and owning implementation and tests. Trace through the normal
+  app and physical entry points to the mutation. Include the compatibility, restart and
+  maintenance paths so every route to the same mutation follows the same contract.
+- Correlate records by request ID, run, load and applied revision where applicable. Instrument
+  player input, receipt, adoption, first affected playback frame, transition completion and
+  client observation. Record admission or expiry, audio backlog, missed deadlines and storage
+  latency. Use test values for deadlines until the Core measurements and player walkthrough
+  establish useful windows for each class.
+- Run a baseline on the test pedal as soon as it is available. Cover physical movement,
+  footswitches, rigpa and ljoss with healthy Wi-Fi, warm and cold selection, and ordinary storage.
+  Capture both the block boundary and the output jack so the measure includes the audio already
+  queued at adoption. Continue local implementation and fault tests while the bench is unavailable.
+
+**Exit evidence.** Every live writer has an owner and a scenario or test reference. A bench trace
+correlates player input with adoption, playback and confirmed display. Record baseline numbers
+and their test conditions before tuning production deadlines.
+[Performance and release acceptance](#performance-and-release-acceptance)
+
+##### Mutation inventory
+
+| Entry points | Authority and required context |
+|---|---|
+| ljoss and rigpa parameter patches, mapped UART and HTTP CCs | `namchaind` adopts against a specific load, graph and target authority. Remote app and HTTP input require freshness. Genuine physical sources have reserved capacity. |
+| Graph and metadata edits, model changes, block enablement and mapped block toggles | `namchaind` checks the load and the revisions the operation can overwrite. A toggle also checks the state it intends to invert. |
+| Direct `rig.load` / `rig.switch`, service `PUT /running`, bank and rig steps, PC and footswitch selection, and selection after library create or delete | `pedald` resolves managed library and bank operations. `namchaind` adopts the selection against the expected context and assigns a new load. Relative actions depend on the selection and bank revisions. |
+| `POST /undo` and `POST /redo` | `pedald` owns the history head. `namchaind` adopts against the current load and relevant revision. Shared history advances with confirmed adoption. |
+| `PUT /bank`, preset create, duplicate, rename, delete and import | `pedald` owns the commit. Validate the object and bank or library revision. A live side effect also requires selection context. |
+| Pico bypass edges, `PUT /tuner`, app tuner controls, `engine.mute` and `engine.panic` | Scope the request to the pedal and applicable service or engine run. Track bypass, tuner, mute and effective output route independently. Any edit to a rig node also needs its load and graph scope. |
+| Bench noise measurement mute and restore | `namchaind` confirms the mute at adoption. The restore requires the master mute revision from that receipt and the same engine run. |
+| Autosave, startup and resume, library reconciliation, SIGHUP reload, warm preparation and Lite-first promotion | Check the base revisions at commit or adoption. Classify recovery and housekeeping effects explicitly to protect preset and undo provenance. |
+| Model and IR upload and refresh, pedal identity changes and engine recording | Apply the owning service's file, identity or diagnostic contract. Any live effect also needs guarded adoption and its own provenance. |
+
+#### 2. Extend the scenario catalogue, viewer and build checks with each path
+
+`pedal.project` owns the scenario tooling. Define the affected cases before changing each path in
+milestones 3–5.
+
+- Give every identified case that materially changes the player experience a stable ID and
+  explicit structured definition. Start from the [coverage matrix](#structured-scenario-catalogue).
+  Link each case to its permitted orderings, checked properties, viewer trace, deterministic
+  runtime fixtures and any required bench evidence. Track cases awaiting implementation and
+  add real regressions to the catalogue when they are found.
+- Let the player step backward and forward on the shared timeline. At each step, update the
+  footswitches, MIDI expression and momentary inputs, rigpa display, and iPad-sized ljoss from
+  the same scenario state. Annotate the rules at the relevant events. Preserve the sketch's
+  waveform blocks, red playback marker and headphones indicator. Show blocks already committed
+  to playback, the first affected block, and settled audio. Distinguish illustrative model ticks
+  from measured timing.
+- Reuse TLA+ transition rules and give each case its own runnable model configuration and
+  properties. Check the illustrated projection and explore the races allowed by the case.
+  Run `scripts/check-live-scenarios` in the ordinary local tests, CI and image build. Require it
+  on the exact locked sources for a revised D17 image. Verify that the build fails on a missing
+  scenario model, a mismatched trace, a counterexample or a checker error or timeout.
+
+**Exit evidence.** Every identified material case has a checked trace that can be stepped through,
+a passing model and runtime evidence linked by the same ID. Verify that deliberately broken
+takeover, freshness and durable acknowledgement rules fail the checks.
+[Scenario catalogue and viewer](../scenarios/README.md)
+
+#### 3. Finish atomic engine adoption and protect slow preparation
+
+`namchain` owns adoption. Integrate each new capability with `pedald`, ljoss and rigpa as it becomes
+available.
+
+1. **Cross-chain numeric edits.** Extend the guarded batch protocol to carry each member's
+   chain and target. Negotiate the capability. Preflight every member at one render boundary
+   before changing any value, then publish one exact outcome and one applied revision. Failure,
+   expiry or physical supersession of any member prevents partial adoption. Keep the size and
+   render work bounded. A completed batch contributes one undo step across all chains.
+2. **Structural and document edits.** Move expensive compilation and warming off the live
+   ordering path. Capture the candidate's load, overwrite dependencies and request validity.
+   Revalidate at publication and adoption. If a candidate would erase a newer change or its
+   window has passed, keep the current sound and report the result. A prepared candidate may be
+   cached for a fresh request. Apply graph, block and document changes as one effect and
+   publish their exact result and classification. The guarded engine handoff, retained edit
+   feed and normal app graph-edit paths are verified in the local fixtures.
+3. **Recovery and load.** Exercise the guarded handshake with lost replies, duplicate IDs with
+   identical or changed arguments, stream gaps and a new engine run. Keep bounded request
+   lookup separate from the recoverable preset-edit feed. A full feed blocks further preset
+   edits before their effects while reserved physical capacity stays available. Reconnect and
+   retries must preserve the distinction between a known terminal result and an unknown outcome.
+
+**Exit evidence.** A two-chain edit changes both chains at one adoption boundary. Test a refused
+second target, a graph or load change during preparation, and a physical movement overlapping one
+batch member. Verify that incomplete edits reach neither the output nor the preset history, and
+that the handoff adds no render-thread allocation or blocking work. Check old and new protocol
+peers against the negotiated capability. [Engine protocol](../../namchain/docs/daemon.md)
+
+#### 4. Migrate selection, discrete actions, history and physical edges
+
+`pedald` and `namchaind` own these actions, with the Pico bridge and apps submitting the requests.
+
+1. **Selection and bank context.** Carry the preset identity, load, selection revision and bank
+   revision as required by the action. Order changes to those dependencies with the live
+   effect. Specify how a bank change before adoption invalidates a pending relative step, and
+   how the adopted selection is published if the bank changes afterward. Confirm a selection
+   at adoption. For compound commands report the actual library or bank commit and the separate
+   selection result. Exercise warm, cold and Lite-first selection, including an activation that
+   expires during preparation.
+2. **Rapid recall and Undo/Redo.** Before activating a preset, reconcile the retained edit feed
+   through the relevant applied position and select the current working revision, even when
+   its storage commit is pending. If the coherent working document is not ready in time,
+   report that result and require a fresh request. Bind Undo and Redo to the intended load and
+   history head, advancing history only for an adopted operation. Preserve valid temporary
+   performance settings over the edited preset.
+3. **Physical actions and output route.** Mapped movement takes over at the first usable render
+   boundary and invalidates pending and future samples of the interrupted app gesture. Bind
+   momentary press/release to the input session and target scope. End load-scoped holds when the
+   load ends and unwind applicable holds on input loss. Reject stale or duplicate edges that
+   could affect a later hold or load. Verify that switching presets preserves whole-pedal bypass
+   and that exiting bypass plays the selected rig. Verify effect bypass, tuner, mute, and relay
+   fallback as distinct states.
+
+**Exit evidence.** Exercise Clean → Lead → Clean before the service has consumed the prior edit,
+a bank reorder racing a relative step, an Undo/Redo against a changed history head, and a held
+footswitch or MIDI switch across a rig change and disconnect. Check the first sound and both views
+in the file-backed or loopback fixtures, then verify physical takeover and the bypass routes at
+the jack on the test pedal. [Pedal service](pedal-service.md) · [UART protocol](uart-protocol.md)
+
+#### 5. Finish durable replay and restart for the full action surface
+
+`pedald` owns persistence, with engine feed support. Extend coverage alongside milestones 3 and 4.
+
+- Extend the exact applied feed and the recoverable preset/history writer to each migrated edit
+  class. Update the working preset from its verified results. Group the applied portion of a
+  gesture into one shared undo step. Enforce the **10,000-step per-rig cap** for existing and new
+  histories through save and restart.
+- Start with structural edits. Reserve feed capacity by record count and payload size at
+  admission. Identify the preset and graph before the edit and retain enough of the adopted
+  effect to reconstruct its changes in order with adjacent numeric edits. Replay onto the
+  verified working preset. An unchanged value carried in a full-document edit keeps the preset
+  value if the playing value came from expression or another temporary adjustment. A graph or
+  target that cannot be matched enters recovery. Make sure the new graph can accept subsequent
+  guarded edits and can be recalled from the verified working revision while storage is pending.
+  Test that the subscribed views and the replay worker observing the same edit produce one
+  history step.
+- Preserve stable preset identity across rename. Exercise replacement, deletion, incompatible
+  targets and service or engine restarts at every commit boundary. Acknowledge only a contiguous
+  prefix covered by durable preset/history commits or durable recovery classifications. A retry
+  must neither reapply a mutation nor add a second undo step. Keep unresolved playback provenance
+  visible and separate from the verified preset and history.
+- Test separate playback checkpoint and preset commits during sustained activity and failing
+  storage. Verify recovery from legacy records and interrupted writes, and check on representative
+  Core storage that write work and retry pressure leave audio and local controls responsive.
+
+**Exit evidence.** Fault tests show that save status identifies the load and revision actually
+committed, the preset and its undo history survive as a pair, and the playback checkpoint resumes
+independently. Fast recall passes with the storage worker stalled. Storage and retention pressure
+leave physical input responsive. [Preset persistence and resume](#preset-saves-undo-and-restart)
+
+#### 6. Complete the views, enforce the new contract and release the pinned set
+
+ljoss and rigpa own the views. `pedal.project` owns release integration and evidence.
+
+1. **Complete both views.** Finish each action after its service contract is available. Advance
+   confirmed state and cursor together. Keep pending intent, confirmed state, save status and
+   unknown outcomes distinct. When feedback stops, pause remote writes visibly and keep the
+   last-known state marked stale. Catch up from a coherent snapshot before enabling edits.
+   Exercise ljoss on Mac and iPad, both rigpa layouts, and two pedals with identically named rigs.
+2. **Close compatibility paths.** Test the engine → service → client upgrade order and any Pico
+   changes. Verify capabilities, existing on-pedal data and a rollback on the test set. Before
+   enabling the revised mode and retained outcomes, audit every entry point in the inventory.
+   When the revised mode is active, older clients must either meet the same eligibility rules or
+   receive a clear unsupported result for the affected write. Pin the compatible revisions and
+   configuration in the component and image records.
+3. **Run the release matrix.** Run models, viewer checks and real-service fixtures against the
+   pinned sources. Measure at the jack on the same component set under healthy Wi-Fi, one-way
+   impairments, remote saturation and failing storage. Review the scenario playback and play
+   through the pedal with Rik. Record measured timing budgets, output and UI observations,
+   reload and rollback results, and the release decision.
+
+**Exit evidence.** Each scenario has runtime conformance evidence and hardware evidence where
+appropriate. The walkthrough confirms responsive healthy control, immediate physical takeover,
+independent bypass, accurate save/restart status and clear recovery on a degraded link.
+[Working across repos](working-across-repos.md) · [Performance and release acceptance](#performance-and-release-acceptance)
+
+### Performance and release acceptance
+
+Measure each interval separately under healthy conditions and under load. Capture input to
+adoption, first affected frame at the output jack, transition completion, and confirmed display
+update. Record the p50, p95, p99 and worst observed timing, alongside output queue depth, audio
+xruns, deadline overruns, write pressure, and time to show loss and regain control. Use the
+existing at-the-jack switch harness and correlate its capture with control and renderer events.
+Historical Wi-Fi RTT was around 6 ms median with 40–420 ms tails. Measure the current
+action-to-sound paths before setting deadline values. [Wi-Fi observations](rig-edits.md) ·
+[Switch timing harness](../../namchain/docs/warm-set.md#measurements-t7-and-t8)
+
+Test with actual footswitches, MIDI expression and momentary switches, rigpa on the pedal, and
+ljoss on healthy and impaired Wi-Fi. Delay and drop traffic independently in each direction while
+audio and local controls are running. Compare local and audio timing under saturated remote input
+and slow or failing storage with the no-remote baseline. Exercise the warm, cold and crossfade
+paths and measure the output buffer's contribution. The original D17 test simulated disconnection
+by stopping both pedal services. It is a baseline for functionality, with a separate one-way link
+test required here. [Original D17 test](../bench-results/2026-11-09-d17-end-to-end-vip/README.md)
+
+Before rollout, demonstrate that healthy controls feel immediate, physical movement takes over at
+the first usable boundary, and an expired command has no new audible effect. Show that impaired
+Wi-Fi pauses remote control visibly, preserves local operation, and recovers with a fresh view.
+Review the scenarios and play through the changes with Rik on the test pedal. Record the budgets
+and the conditions under which they hold with the evidence.
+
+## Original D17 plan
+
+Rik approved the original D17 plan on 2026-11-07. The compact rigpa layout and first pedal-owned
+implementation shipped on 2026-11-09. The following sections record that plan and its reasoning.
+
+### Context before D17
+
+ljoss owned the rig documents and the engine was described as "a sink, not a mirror". The
+decision record behind that included the following.
 
 - [ljoss/docs/ENGINE.md](../../ljoss/docs/ENGINE.md), which says the app owns the document and nothing
   is rehydrated from the engine.
@@ -14,8 +577,8 @@ behind that:
   document store".
 - D2 and pedal-service.md's ownership table (row 1, "The rig document … | ljoss").
 
-pedald sits beside the engine and owns the on-pedal library, the bank, resume and the mapping. Five
-things follow from that split:
+pedald sat beside the engine and owned the on-pedal library, the bank, resume and the mapping.
+Five features of the system reflected that split.
 
 - **Nothing is pushed anywhere.** rigpa polls status at 2 Hz and the rig list every 5 s.
 - **rigpa saves for itself.** It auto-saves its own edits and keeps its own undo.
@@ -26,8 +589,8 @@ things follow from that split:
 - **The two apps offer different palettes.** ljoss shows about 100 block types of its own (27
   playable); rigpa shows the engine's raw types.
 
-Separately, vip now sits in the **box** build (1590DD) with a Waveshare 4.3″ DSI QLED panel
-(800×480, capacitive touch), and rigpa can't run on it:
+Separately, vip was in the **box** build (1590DD) with a Waveshare 4.3″ DSI QLED panel
+(800×480, capacitive touch). Rigpa needed three changes to run on it.
 
 - the layout is fixed at 1920×480;
 - the unit starts only on an HDMI connector;
@@ -39,7 +602,30 @@ of blocks. Every UI is a view that sends commands and receives pushed updates. A
 both the cause and the result, e.g. "footswitch 2 pressed → rig switched to Clean", or "MIDI CC 11 →
 Amp gain 6.2".
 
-## Decisions (Rik, 2026-11-07, from the question rounds)
+### Why ownership moved
+
+The early design gave ljoss ownership of the rig document. When a player built a rig on the
+Mac, that document answered “What does the player want the pedal to play?” Pushing it to the
+engine gave the app a straightforward way to realise the player's intent. Using rigpa on the
+pedal and ljoss on macOS to control the same pedal, Rik saw the two views get out of sync.
+Either interface could be where the player expressed their latest intent. An edit made on the
+pedal could therefore make the Mac's document stale even while the Mac was connected.
+
+The September 28 proposal called a structured, user-initiated rig change an **Edit**. Capturing
+every such change in ljoss would let someone follow one stream to see everything the player had
+asked ljoss to change on the pedal. The first implementation streamed patches for knobs the
+engine could ramp. Other rig edits still sent the whole document after a short pause. The
+proposed ljoss edit history never shipped. On November 7, D17 gave the pedal a shared undo
+history so an edit made in either view could be undone from the other. [Original rig-edit proposal](rig-edits.md)
+
+The November 25 review made the distinction explicit. The early app-owned design answered what the
+player wanted the pedal to do. The physical pedal already determined what was actually running.
+The player can express intent from either app or a physical control. The request, the actual change,
+and the preset or checkpoint written to storage can each arrive at a different time. The revised
+[ownership definitions](#state-and-ownership) give each of those facts a source, so every view can
+follow changes from every input.
+
+### Decisions (Rik, 2026-11-07, from the question rounds)
 
 These are recorded as **D17** in `pedal.project/plan.md`'s Decisions table (M0). Superseded text gets
 the usual "Superseded by D17" markers.
@@ -52,9 +638,12 @@ the usual "Superseded by D17" markers.
   saved-state changes.
 - **The pedal auto-saves.** pedald writes the edited rig to its library entry once an edit settles,
   whoever made it. There is no Save button anywhere.
-- **Performance changes are not edits.** Changes made by footswitches, MIDI and expression show in
-  every UI, but they are not saved and do not mark the rig modified; reloading the rig restores its
-  stored values. Edits come from ljoss, rigpa, and the encoder while it drives rigpa.
+- **Performance changes to a rig** show in every UI and leave its stored preset intact. For
+  example, switching off one effect with a mapped footswitch changes what the player hears.
+  Selecting that rig again recalls the effect settings in the preset. Edits come from ljoss,
+  rigpa, and the encoder while it drives rigpa.
+- **Pedal bypass** belongs to the pedal as a whole. Switching rigs, including switching away
+  and back, preserves the pedal's bypass setting.
 - **One shared undo history, kept by the pedal.** Undo in any UI steps back through the latest
   edits, whoever made them. Each rig has its own history, stored on the card beside the rig, so it
   survives switching away and restarts.
@@ -122,16 +711,16 @@ the usual "Superseded by D17" markers.
 - **First version:** switching rigs, editing blocks, building rigs, and the tuner. Every screen works
   by touch **and** by rotary/apply/back.
 
-## Defaults (Claude's, approved with the plan)
+### Defaults (Claude's, approved with the plan)
 
 - **Stale structural edits are refused.** A stale edit gets `if_seq` → `conflict`, and the app then
-  adopts the pedal's document and says so. Knob streams stay last-writer-wins.
+  adopts the pedal's document and says so. The original default for knob streams was
+  last-writer-wins. See [physical takeover](#physical-takeover) for the revision.
 - **Adding a block that needs a file opens the picker first,** and cancelling adds nothing. So the
   pedal never holds a half-made block.
 - **What counts as one undo step:** one gesture (tagged by the app), or a run of edits to the same
   control with gaps under 1.5 s.
-- **Undo history limits:** 100 steps and 64 KiB per rig, 2 MiB in all. The limit is there because
-  backups are committed to the public repo.
+- The [preset and undo section](#preset-saves-undo-and-restart) gives the revised undo limit.
 - **Edits from clients that don't name themselves** (old builds, scripts without `--client`) are
   shown but never saved.
 - **After a crash, if `resume.json` doesn't match `last.json`,** value differences count as
@@ -143,7 +732,7 @@ the usual "Superseded by D17" markers.
 - **The panel:** its rotation (0 or 180) is set by looking at it in the box. If eglfs can't drive
   it, work stops and I report back.
 
-## Who owns what, after D17
+### Who owns what, after D17
 
 | What | Owner | How an app sees it |
 |---|---|---|
@@ -157,11 +746,11 @@ Edits go from the apps straight to namchaind: `rig.patch` streams, and `rig.appl
 each tagged with who made it. Commands go to pedald: switch rig, create/rename/delete rigs,
 undo/redo, banks, files.
 
-## Milestones
+### Original milestones
 
 Two phases, in this order. A demo on the Mac, and Rik's review, follow every milestone.
 
-### M0. Housekeeping (pedal.project, docs only)
+#### M0. Housekeeping (pedal.project, docs only)
 
 - **Move this plan** here, out of the `plan/` folder that plan mode wrote it to at the workspace
   root, which `scripts/workspace check` refuses.
@@ -169,9 +758,9 @@ Two phases, in this order. A demo on the Mac, and Rik's review, follow every mil
   `docs/pedal-service.md`'s ownership row ("The rig document … | ljoss") and on R6, which this
   closes.
 
-### Phase A: rigpa on the 4.3″ panel (first)
+#### Phase A: rigpa on the 4.3″ panel (first)
 
-#### C1. Two layouts on one `rigpa_core`: compact Play, Rigs, Tuner and Settings (rigpa)
+##### C1. Two layouts on one `rigpa_core`: compact Play, Rigs, Tuner and Settings (rigpa)
 
 **Choosing the layout**
 - A new key `display.layout` in `rigpa.json` takes `wide` (the default) or `compact`.
@@ -232,7 +821,7 @@ Two phases, in this order. A demo on the Mac, and Rik's review, follow every mil
   `QT_QPA_PLATFORM=offscreen … --view play|rigs|tuner|settings --screenshot`.
 - The wide screenshots taken again, to show they haven't changed.
 
-#### C2. Compact editing (rigpa)
+##### C2. Compact editing (rigpa)
 
 - New views in `qml/compact/`:
   - `ChainView.qml`: `RigEditorPanel`'s drag, trash and auto-scroll, with the compact style, and +,
@@ -246,7 +835,7 @@ Two phases, in this order. A demo on the Mac, and Rik's review, follow every mil
   live tests still pass.
 - **Demo:** build a whole rig in the compact layout, rename it on the keyboard, and use the tuner.
 
-#### C3. vip and the panel (pedal.project, rigpa's deploy)
+##### C3. vip and the panel (pedal.project, rigpa's deploy)
 
 1. **Read-only first,** under the host lock:
    - find which DRM card publishes the DSI connector: `/sys/class/drm/card*-*/status`, each card's
@@ -273,9 +862,9 @@ Two phases, in this order. A demo on the Mac, and Rik's review, follow every mil
    - the rigpa-compact row in `docs/operations-plan.md`;
    - rigpa's `docs/spec.md` and `docs/plan.md`.
 
-### Phase B: the pedal owns its data (engine, then service, then apps)
+#### Phase B: the pedal owns its data (engine, then service, then apps)
 
-#### O1. namchain: events (the contract first, in `docs/daemon.md`)
+##### O1. namchain: events (the contract first, in `docs/daemon.md`)
 
 **Protocol**
 - `engine.hello` may carry `client: {name, version, instance}`, and the reply adds `connection`.
@@ -292,7 +881,7 @@ Two phases, in this order. A demo on the Mac, and Rik's review, follow every mil
 - `rig.replaced`: why (load, apply, switch, reload or startup), the origin and the document.
 - `rig.params`: coalesced values with their origins, each naming the document node it resolved to,
   from `ResolvedEdit`.
-- `rig.patched`: a structural or bypass change, its ops and the document.
+- `rig.patched`: a structural change or a block being enabled or disabled, its ops and the document.
 - `engine.mute`.
 - `engine.state`: state, health, issues, rig, generation, warm and cost. It is compared at most every
   100 ms; DSP load and levels stay polled.
@@ -334,7 +923,7 @@ Two phases, in this order. A demo on the Mac, and Rik's review, follow every mil
   xruns and render p99 unchanged.
 - **Demo:** `namchainctl watch` while a footswitch is pressed.
 
-#### O2. pedald foundations (`docs/pedal-service.md` first)
+##### O2. pedald foundations (`docs/pedal-service.md` first)
 
 **Identity**
 - `/var/lib/pedal/state/pedal.json` holds `{id: uuid4, name: hostname, created}`. `pedald seed` and
@@ -383,7 +972,7 @@ milliseconds; `rename_in_bank` misses dict-shaped banks.
   connections. Threads stays flat.
 - From the Mac: `dns-sd -B _pedal._tcp` lists vip, and `curl -N …/events` shows a footswitch press.
 
-#### O3. pedald: files and the catalogue
+##### O3. pedald: files and the catalogue
 
 **Templates**
 - `ljoss/Tools/export-templates` is built from the SwiftUI-free `Catalogue/` and
@@ -442,7 +1031,7 @@ milliseconds; `rename_in_bank` misses dict-shaped banks.
 - From the Mac: upload a model and an IR, play a rig that uses them, and download one with a
   matching sha256.
 
-#### O4. pedald keeps the rig
+##### O4. pedald keeps the rig
 
 **Following the engine:** `pedald/events.py` opens a second engine connection as `client: pedald`,
 subscribed to everything. It reconnects and resyncs with `rig.get`.
@@ -506,7 +1095,7 @@ so performance values keep playing and are still not saved.
 - On vip, with autosave still off: measure press-to-switch with the T7 harness. If the loop adds
   more than 20 ms, move document parsing to the worker.
 
-#### O5. rigpa follows the pedal (both layouts)
+##### O5. rigpa follows the pedal (both layouts)
 
 **Engine connection**
 - `EngineClient` routes event frames.
@@ -552,7 +1141,7 @@ so performance values keep playing and are still not saved.
 - Screenshots of both layouts.
 - Deploy to vip with `pedald.json` `autosave: true` in the same step.
 
-#### O6. ljoss: pedals and viewing (macOS; iOS keeps compiling)
+##### O6. ljoss: pedals and viewing (macOS; iOS keeps compiling)
 
 **New files**
 - SwiftUI-free, so they compile into the test runner:
@@ -608,7 +1197,7 @@ so performance values keep playing and are still not saved.
 - `Tools/check-device.sh` checks the subscription.
 - **Demo:** ljoss finds vip, shows its rig, and follows a footswitch press with its cause.
 
-#### O7. ljoss: editing through the pedal
+##### O7. ljoss: editing through the pedal
 
 **Templates**
 - `Catalogue/Templates.swift` builds the components and mappings from the pedal's templates.
@@ -620,7 +1209,7 @@ so performance values keep playing and are still not saved.
 - rampable values are sent as tagged patches;
 - structural changes go as `rig.apply` with `if_seq`; a `conflict` adopts the pedal's document, with
   a notice;
-- bypass is a patch op.
+- enabling or disabling one block uses the `bypass` patch op.
 
 **The palette:** the pedal's templates plus the engine's own types. The ~75 unplayable blocks go,
 and lane pan, splits other than Y and interface-only knobs are hidden. The picker lists the pedal's
@@ -644,7 +1233,7 @@ files only.
   - Undo on rigpa reverts ljoss's edit;
   - reordering a bank changes the footswitch order.
 
-#### O8. ljoss: files and migration
+##### O8. ljoss: files and migration
 
 **Hashing:** `AssetEntry` gains `sha256` (a SwiftData lightweight migration). It is computed when
 `AssetScan` reads a file, and the size and mtime cache stays.
@@ -672,7 +1261,7 @@ files only.
 **Checks:** FileComparison, Migration, and Assets (unchanged files aren't read again).
 - **Demo:** compare files with vip, migrate a rig, see it in rigpa.
 
-#### O9. Close-out (docs)
+##### O9. Close-out (docs)
 
 - pedal.project:
   - `plan.md` "Next session starts with";
@@ -684,7 +1273,7 @@ files only.
   the test runner, and the stale local-engine-branch note goes.
 - rigpa: `docs/spec.md` (Data, Saving, following other clients) and `docs/plan.md`.
 
-## Working rules for every milestone
+### Original working rules
 
 - Work in the repo that owns the change: engine before service before apps. Change a contract in its
   doc first: namchain's `docs/daemon.md`, pedal.project's `docs/pedal-service.md`.
@@ -694,7 +1283,7 @@ files only.
   `bench-results/`.
 - After each milestone: stop, demo on the Mac (screenshots and how to run it), and wait for review.
 
-## Risks
+### Original rollout risks
 
 - **eglfs on the DSI panel** (Mesa on `rp1-dsi`) and touch mapping. The fallback is software
   rendering on linuxfb, which is Rik's call.
@@ -711,13 +1300,11 @@ files only.
   namchainctl), and pedald's own caps.
 - **Mixed versions during the rollout:** feature flags, `api` and the `autosave` switch handle them.
   An old ljoss counts as foreign.
-- **Undo history goes into backups,** which are committed to a public repo. It is bounded and holds
-  no secrets.
 - **systemd-resolved's DNS-SD responder** may misbehave. The fallback is avahi, a new package.
 - **The 27 mappings exist twice** until migration is done: ljoss's old table and the pedal's
   templates. The old table goes once migration is finished.
 
-## Verification, end to end (after O8, vip in the box)
+### Verification, end to end (after O8, vip in the box)
 
 1. ljoss starts, finds vip over Bonjour and shows it as connected. pro is hidden unless "Show
    disconnected" is on.
@@ -733,10 +1320,12 @@ files only.
    Footswitch 3, mapped to a block:
    - the block toggles in every app;
    - the stored rig is unchanged;
-   - reloading the rig restores it.
-5. Undo on rigpa reverts ljoss's last edit. Restart the pedal: undo still works, and the
-   performance toggle is still playing and still unsaved.
+   - switching away and back restores the block to its stored setting.
+5. Undo on rigpa reverts ljoss's last edit. Toggle the block again with footswitch 3 and restart
+   the pedal. Undo still works, and the performance toggle is still playing and still unsaved.
 6. Take ljoss off the network: it shows the empty state, rig editing is disabled, and Models & IRs
    still works.
+7. Engage pedal bypass, select another rig, then return to the first. Bypass stays engaged
+   throughout. Repeat with bypass disengaged and verify it stays disengaged.
 
 Each milestone's own checks are listed under it.

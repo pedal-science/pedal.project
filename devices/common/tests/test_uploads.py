@@ -104,7 +104,6 @@ class Service(unittest.TestCase):
         self.service.engine = self.engine
         self.service.cost.engine = self.engine
         self.service.warm.engine = self.engine
-        self.service.resume.engine = self.engine
         self.service.files.statvfs = self.statvfs
         self.thread = threading.Thread(target=self.service.run, daemon=True)
         self.thread.start()

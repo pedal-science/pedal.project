@@ -65,6 +65,9 @@ class FakeEngine:
     def status(self):
         return {"status": {"mute": self.mute}}
 
+    def hello(self):
+        return {"features": []}
+
     def call(self, method, **params):
         if method == "engine.mute":
             self.mute = bool(params["mute"])

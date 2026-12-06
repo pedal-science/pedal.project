@@ -150,15 +150,21 @@ class Steps(unittest.TestCase):
         self.assertEqual(listing["undo"][0]["client"], "ljoss")
         self.assertEqual(listing["undo"][0]["keys"], [["a", "n0", "gain_db"]])
         self.assertNotIn("delta", listing["undo"][0])
+        head = self.history.revision
+        self.assertEqual(self.history.listing(), listing)
+        self.assertEqual(self.history.revision, head)
+        self.edit(1, 2)
+        self.assertEqual(self.history.counts()["undo"], 1)
+        self.assertEqual(self.history.undo(doc([2])), doc([0]))
 
     def test_rename_and_delete(self):
         self.edit(0, 1)
-        self.history.save()
         self.history.renamed("Rig", "Other")
-        self.assertEqual(os.listdir(self.dir.name), ["Other.json"])
         self.assertEqual(self.history.rig, "Other")
+        self.assertEqual(self.history.counts()["undo"], 1)
         self.history.deleted("Other")
-        self.assertEqual(os.listdir(self.dir.name), [])
+        self.assertIsNone(self.history.rig)
+        self.assertEqual(self.history.counts()["undo"], 0)
 
     def test_a_bad_file_is_only_lost_history(self):
         with open(os.path.join(self.dir.name, "Bad.json"), "w") as handle:
@@ -182,26 +188,28 @@ class Limits(unittest.TestCase):
                               {("a", "n0", "gain_db")}, "ljoss")
             self.history.close()
 
-    def test_100_steps(self):
-        self.steps(130)
-        self.assertEqual(len(self.history.undo_steps), history.MAX_STEPS)
-
-    def test_64_kib_per_rig(self):
-        self.steps(40, node_size=4000)
-        self.assertLessEqual(len(json.dumps(self.history.undo_steps)), history.MAX_RIG_BYTES)
-        self.assertGreater(len(self.history.undo_steps), 1)
-
-    def test_2_mib_in_all_loses_the_oldest_file(self):
-        for index in range(3):
-            with open(os.path.join(self.dir.name, f"old-{index}.json"), "w") as handle:
-                handle.write("x" * (1 << 20))
-            os.utime(handle.name, (1000 + index, 1000 + index))
-        self.steps(1)
+    def test_10_000_steps_survive_save_and_restart(self):
+        self.steps(10_000)
+        self.history.note(doc([10_000]), doc([10_001]), {("a", "n0", "gain_db")},
+                          "ljoss", "gesture:new")
+        self.assertEqual(self.history.counts()["undo"], 10_000)
         self.history.save()
-        names = sorted(os.listdir(self.dir.name))
-        self.assertNotIn("old-0.json", names)
-        self.assertIn("old-2.json", names)
-        self.assertIn("Rig.json", names)
+        self.history.close()
+
+        restored = history.History(self.dir.name)
+        restored.use("Rig")
+        self.assertEqual([step["delta"] for step in restored.undo_steps],
+                         [step["delta"] for step in self.history.undo_steps])
+        self.assertEqual(len(restored.undo_steps), 10_000)
+        self.assertEqual(restored.undo(doc([10_001])), doc([10_000]))
+
+    def test_steps_are_retained_independently_of_size_and_other_rigs(self):
+        for rig in ("First", "Second"):
+            self.history.use(rig)
+            self.steps(40, node_size=60_000)
+            self.history.save()
+        self.history.use("First")
+        self.assertEqual(self.history.counts()["undo"], 40)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,89 @@
+{
+  "id": "independent-playback-restart",
+  "title": "Playback resumes before a preset was saved",
+  "goal": "Recover the last checkpointed sound and preserve the last saved preset and undo.",
+  "endTick": 7,
+  "leaseEnd": 4,
+  "events": [
+    "send", "admit", "adopt", "expire", "move", "adoptPhysical", "tick",
+    "capturePlayback", "rebootPlayback", "observeLocal", "observe", "restore", "resync"
+  ],
+  "steps": [
+    {
+      "event": "init", "actor": "Player",
+      "note": "Clean starts at gain 4 with an empty undo history on the card.",
+      "state": {
+        "tick": 0, "queued": [4], "audible": 4, "applied": 4, "working": 4,
+        "saved": 4, "savedUndo": 0, "storage": "idle", "checkpoint": 0,
+        "dry": false, "localDry": false, "observedDry": false, "effectBypass": false,
+        "observed": 4, "observedLocal": 4, "link": "live", "request": "idle",
+        "physical": "idle", "load": 1, "rig": "Clean", "observedRig": "Clean", "localRig": "Clean"
+      }
+    },
+    {
+      "event": "send", "actor": "ljoss",
+      "note": "The player asks for gain 6.",
+      "state": {"request": "sent"}
+    },
+    {
+      "event": "admit", "actor": "namchaind",
+      "note": "The engine admits the edit for this load.",
+      "state": {"request": "admitted"}
+    },
+    {
+      "event": "adopt", "actor": "namchaind",
+      "note": "Gain 6 reaches a render block and becomes the working preset value.",
+      "state": {"request": "applied", "applied": 6, "working": 6, "queued": [4, 6]}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "The last queued gain-4 block plays first.",
+      "state": {"tick": 1, "queued": [6]}
+    },
+    {
+      "event": "move", "actor": "MIDI",
+      "note": "Expression movement takes over the sounding gain.",
+      "state": {"physical": "pending"}
+    },
+    {
+      "event": "adoptPhysical", "actor": "namchaind",
+      "note": "Gain 2 is rendered as a temporary performance value. The working preset still has gain 6.",
+      "state": {"physical": "applied", "applied": 2, "queued": [6, 2]}
+    },
+    {
+      "event": "capturePlayback", "actor": "pedald",
+      "note": "The playback checkpoint records gain 2 and its expression origin. The preset save is still outstanding.",
+      "state": {"checkpoint": 2}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "The queued gain-6 block plays before the expression change reaches the jack.",
+      "state": {"tick": 2, "audible": 6, "queued": [2]}
+    },
+    {
+      "event": "rebootPlayback", "actor": "pedald",
+      "note": "After power is restored, the next load plays the checkpoint. The preset and undo still come from their last completed save.",
+      "state": {"load": 3, "link": "paused", "audible": 0, "working": 4, "queued": [2]}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "The first block from the restored load reaches playback at gain 2.",
+      "state": {"tick": 3, "audible": 2, "queued": []}
+    },
+    {
+      "event": "observeLocal", "actor": "rigpa",
+      "note": "The panel observes the current performance value on the new load.",
+      "state": {"observedLocal": 2}
+    },
+    {
+      "event": "restore", "actor": "Wi-Fi",
+      "note": "ljoss reconnects and waits for an authoritative snapshot.",
+      "state": {}
+    },
+    {
+      "event": "resync", "actor": "ljoss",
+      "note": "The fresh snapshot confirms gain 2. The saved preset is still gain 4 with no added undo step.",
+      "state": {"link": "live", "observed": 2}
+    }
+  ]
+}

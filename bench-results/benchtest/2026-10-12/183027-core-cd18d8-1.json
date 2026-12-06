@@ -1,0 +1,89 @@
+{
+  "job": {
+    "id": "cd18d8-1",
+    "kind": "analyse_recording",
+    "params": {
+      "url": "/api/helper/recording/cd18d8-1",
+      "channel": 0,
+      "skip_seconds": 2
+    }
+  },
+  "result": {
+    "file": "bench-results/benchtest/2026-10-12/183027-core-cd18d8-1.wav",
+    "channel": 0,
+    "skip_seconds": 2.0,
+    "sample_rate": 48000,
+    "samples": 864000,
+    "seconds": 18.0,
+    "bin_hz": 0.7324,
+    "full_scale_v": 1.0,
+    "dc_offset": 1.6630791058694874e-10,
+    "dc_offset_uv": 0.0,
+    "rms_dbfs": -193.03,
+    "rms_uv": 0.0,
+    "rms_dbfs_a": -205.38,
+    "rms_a_uv": 0.0,
+    "peak_dbfs": -190.48,
+    "lines_low": [
+      {
+        "hz": 49.07,
+        "dbfs": -203.72
+      },
+      {
+        "hz": 49.8,
+        "dbfs": -196.3
+      },
+      {
+        "hz": 50.54,
+        "dbfs": -200.98
+      },
+      {
+        "hz": 99.61,
+        "dbfs": -203.75
+      },
+      {
+        "hz": 100.34,
+        "dbfs": -207.15
+      }
+    ],
+    "lines_high": [
+      {
+        "hz": 1047.36,
+        "dbfs": -222.09
+      },
+      {
+        "hz": 1048.1,
+        "dbfs": -225.56
+      },
+      {
+        "hz": 1196.78,
+        "dbfs": -224.79
+      },
+      {
+        "hz": 1197.51,
+        "dbfs": -224.62
+      },
+      {
+        "hz": 1346.92,
+        "dbfs": -225.24
+      }
+    ],
+    "mains": [
+      {
+        "nominal_hz": 50.0,
+        "hz": 49.8,
+        "dbfs": -196.3
+      },
+      {
+        "nominal_hz": 100.0,
+        "hz": 99.61,
+        "dbfs": -203.75
+      },
+      {
+        "nominal_hz": 150.0,
+        "hz": 149.41,
+        "dbfs": -218.42
+      }
+    ]
+  }
+}

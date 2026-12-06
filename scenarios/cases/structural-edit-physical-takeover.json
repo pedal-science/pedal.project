@@ -1,0 +1,139 @@
+{
+  "id": "structural-edit-physical-takeover",
+  "title": "Physical motion invalidates a structural candidate",
+  "goal": "Keep the physical adjustment when an older document finishes compiling.",
+  "endTick": 6,
+  "leaseEnd": 5,
+  "events": [
+    "send",
+    "admit",
+    "finishCompile",
+    "stageDocument",
+    "rejectLateDocument",
+    "adopt",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal",
+    "move",
+    "adoptPhysical"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean starts with the current graph and gain 4.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "The player adds a boost to the current rig revision.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The engine starts preparation on a worker. The running graph still owns the output.",
+      "state": {
+        "request": "admitted",
+        "preparation": "compiling"
+      }
+    },
+    {
+      "event": "move",
+      "actor": "MIDI",
+      "note": "The player moves expression while the candidate is compiling.",
+      "state": {
+        "request": "superseded",
+        "physical": "pending"
+      }
+    },
+    {
+      "event": "adoptPhysical",
+      "actor": "namchaind",
+      "note": "The renderer applies expression to the current graph without waiting for the compiler.",
+      "state": {
+        "applied": 2,
+        "physical": "applied",
+        "queued": [
+          4,
+          2
+        ]
+      }
+    },
+    {
+      "event": "finishCompile",
+      "actor": "namchaind",
+      "note": "The result was built against an older playing value. It is discarded.",
+      "state": {
+        "preparation": "discarded"
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss confirms the physical value in the graph that stayed active.",
+      "state": {
+        "observed": 2
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel confirms the physical value.",
+      "state": {
+        "observedLocal": 2
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Previously queued samples still play first.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          2
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The physical value becomes audible. No block from the candidate reached the queue.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 2
+      }
+    }
+  ]
+}

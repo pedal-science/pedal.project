@@ -1,0 +1,134 @@
+{
+  "id": "atomic-batch-physical-takeover",
+  "title": "Expression interrupts one member of a live batch",
+  "goal": "Give physical movement control before a queued batch can change either target.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "send",
+    "admit",
+    "adopt",
+    "expire",
+    "loseBatchTarget",
+    "rejectBatch",
+    "move",
+    "adoptPhysical",
+    "observe",
+    "observeLocal",
+    "tick",
+    "save"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean starts with gain 4 and a delay of 12 samples.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "delay": 12,
+        "savedDelay": 12,
+        "observedDelay": 12,
+        "localDelay": 12,
+        "audibleDelay": 12
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "One edit requests gain 6 and a delay of 19 samples on the current load.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The engine reserves room for every value and one complete applied outcome.",
+      "state": {
+        "request": "admitted"
+      }
+    },
+    {
+      "event": "move",
+      "actor": "MIDI",
+      "note": "Physical expression moves gain before the renderer claims the batch. The whole app gesture is superseded.",
+      "state": {
+        "physical": "pending",
+        "request": "superseded"
+      }
+    },
+    {
+      "event": "adoptPhysical",
+      "actor": "namchaind",
+      "note": "Physical input takes effect at the next usable boundary. The delay is still 12 samples.",
+      "state": {
+        "physical": "applied",
+        "applied": 2,
+        "queued": [
+          4,
+          2
+        ]
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss shows the new physical gain alongside the original delay.",
+      "state": {
+        "observed": 2
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel shows the same result.",
+      "state": {
+        "observedLocal": 2
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The buffered block from before the physical movement reaches playback.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          2
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The expression value reaches playback. Neither requested app value affected the sound or undo history.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 2
+      }
+    }
+  ]
+}

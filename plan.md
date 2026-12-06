@@ -8,6 +8,11 @@ recorded under **Decisions**.
 **First target:** play guitar through the Core host using the SSL 2+ that is already attached, with ljoss
 editing the rig live over WiFi, and the pedal coming back with the same rig after a power cycle.
 
+**How to read it.** The current state is **"Next session starts with"**, the last section and the
+only place state is recorded. The settled choices are **"Decisions"** (D1–D17); the work is the
+phases; what is unfinished is the **"Debt register"** and **"Open questions"**. The rest is history,
+kept because it explains a number or a reversal.
+
 ---
 
 ## The Core host moves to a Pi 5
@@ -1477,6 +1482,265 @@ the new root's measured startup and the rejected Plymouth attempt in its "Outcom
 still needs a physical press with the new pedald. The new root is on vip; the report's screen
 numbers are measured, the boot-to-sound total is still partly an estimate, and `collect.sh` fills
 in the rest on the next boot.
+
+**D17 revision plan (2026-11-26).** The [implementation plan](docs/pedal-owns-state.md#implementation-plan)
+covers live command ordering, physical takeover, consistency across both views, failure recovery,
+and the scenario viewer and TLA+ build checks.
+
+**D17 revision in progress (2026-11-26).** The [scenario viewer](scenarios/README.md) and build
+check cover the first three cases: an ordinary gain edit, expression takeover and feedback loss.
+TLC checked the interleavings and viewer traces for those cases. The Chromium test traversed all
+three. `pedald` and rigpa now consume all values in one coalesced parameter frame, even when they
+share a sequence or arrive out of sequence within the frame. `pedald` expires queued calls and
+reports unknown outcomes for calls that have started. The 10,000-step per-rig undo limit is tested
+through save and restart.
+
+**D17 load scope (2026-11-26).** On namchain's `d17-live-control` branch, every activation gets an
+opaque load ID scoped to the engine run. `if_load` guards engine admission and replies and events
+carry the observed ID. A smooth patch enters the render queue as a complete batch. `pedald`
+scopes pending MIDI samples and Undo/Redo, and rigpa sends requests from its observed load and
+uses the document revision for structural edits. The fourth [scenario](scenarios/README.md) covers
+returning to a rig with older work in flight. The runtime checks cover rejection at admission.
+The next engine work is expiry and physical takeover at adoption, with exact applied outcomes for
+the service. vip was unreachable, so pedal timing budgets still need a bench run.
+
+**D17 renderer outcomes and mapped expression (2026-11-26).** The guarded parameter command
+checks the load, graph, current gesture and expiry at renderer adoption. Physical movement can
+supersede a queued app sample. The renderer reports its terminal result and block separately
+from coalesced view updates. A bounded outcome subscription and query support request lookup
+and cursor recovery in the same engine run. `pedald` forwards UART expression through the
+guarded handoff on compatible engines, and a lost receipt leaves the result unresolved without
+resending the sample. Engine tests cover the expiry and takeover traces, rig reactivation, and
+outcome recovery. The service integration test confirms that simulated UART expression adopts
+as a performance change and leaves the preset intact.
+[Engine contract](../namchain/docs/daemon.md#guarded-live-parameter-handoff) ·
+[Remaining implementation milestones](docs/pedal-owns-state.md#implementation-milestones)
+
+**D17 guarded panel gestures (2026-11-26).** rigpa negotiates guarded numeric edits with one DSP
+target, including single-target macro knobs. A confirmed snapshot seeds the permit and outcome
+cursor. Touch and rotary gestures retain their identity until release. Physical takeover clears
+the matching control's pending value. When feedback expires, the footer marks parameter edits
+paused and a new snapshot and permit are required. A reconnection drops unsent movement and
+queries an outstanding outcome by its original identity. `pedald` asks for separate parameter
+revisions on supporting builds so an applied preset edit followed by a physical move survives
+the live stream. The service integration test confirms that the preset keeps the applied edit
+and its undo step while expression changes the sounding value.
+[Panel behaviour](../rigpa/docs/spec.md#rigpa-specification)
+
+**D17 guarded ljoss gestures (2026-11-27).** A rampable numeric control with one DSP target uses
+a gesture-scoped preview and the renderer's outcome stream. ljoss renews its permit between
+applied samples, and each pending sample keeps the permit it started with. A physical change ends
+the competing gesture. Missing feedback pauses edits until ljoss has a fresh snapshot and permit.
+It queries unresolved requests by their original identities. The saved indicator matches the
+load and revision in the pedal's acknowledgement. The loopback fixture checked sustained motion,
+physical takeover, downstream-only feedback loss, and returning to the first of two rig loads.
+[ljoss behaviour and local fixture](../ljoss/docs/ENGINE.md#sending-an-edit)
+
+**D17 recoverable preset commits (2026-11-27).** The storage worker commits a preset and its
+undo/redo through a recovery record and retries failures off the control loop. Startup can replay
+an interrupted publication. A save acknowledgement identifies the captured load and sequence.
+On compatible engines, switching back to a preset during a pending save selects the working
+document and history under a fresh load. Fault injection covers the write boundaries, a newer edit
+during a write, and the return to an unsaved preset. The interrupted-save viewer trace and model
+check cover the saved pair and progress after storage recovers.
+[Service contract](docs/pedal-service.md#keeping-the-rig-d17-o4) · [Scenario](scenarios/cases/interrupted-preset-save.json)
+
+**D17 independent playback checkpoint (2026-11-27).** A worker captures the renderer's applied
+document and matches provenance by load and sequence. It writes a single checkpoint that can
+regenerate the boot rig after interruption. A recovered sound with missing provenance stays
+separate from the saved preset and undo. Both views show recovery status for the matching load.
+The service tests corrupt and interrupted writes, capture during sustained activity, restored
+performance, and a restart with a preset commit still outstanding.
+[Service contract](docs/pedal-service.md#resume) · [Scenario](scenarios/cases/independent-playback-restart.json)
+
+**D17 independent output bypass (2026-11-27).** The right-hand hold selects a dry output route
+outside the rig, with tuner and master mute reported separately. Preset selection and temporary
+block bypass preserve the route. Remote changes require a single-use offer tied to the engine run
+and route revision, with another deadline check before render. Both views report the route.
+The file backend verifies dry and selected-rig audio across a switch, while the service tests
+exercise expired and stale offers. [Service contract](docs/pedal-service.md#the-relay-bypass-and-what-the-panel-shows) ·
+[Scenario](scenarios/cases/independent-output-bypass.json)
+
+**D17 retained applied edits (2026-11-27).** The engine's opt-in feed reserves room before a
+guarded numeric edit, keeps exact applied outcomes until local acknowledgement and leaves
+physical control available at edit capacity. Stable library identities survive rename and
+autosave, and a replay commit can reject a replacement even after service restart. The
+[recovery scenario](scenarios/cases/retained-edit-recovery.json) models physical takeover during
+recovery and a second restart before acknowledgement. The engine, pedal-service, TLC and
+Chromium suites passed. TLC also rejected a model variant that acknowledged before durable commit.
+
+**D17 durable edit replay (2026-11-27).** With retention enabled, `pedald` binds verified preset
+loads and acknowledges each page after durable preset/history writes or durable recovery records.
+The renderer and physical controls keep running during a storage failure. The exact preset edit
+survives a later expression movement and a lost acknowledgement without an extra undo step.
+The service can follow an identity across a rename and keeps an unrelated replacement separate.
+[Service contract](docs/pedal-service.md#keeping-the-rig-d17-o4) · [Replacement scenario](scenarios/cases/replaced-preset-recovery.json)
+
+**D17 guarded numeric batches (2026-11-27).** An edit of up to 16 rendered parameters on one
+chain has one adoption outcome, one revision and one undo step. Renderer preflight checks all
+values before changing any target. Physical movement can supersede the whole batch. ljoss can
+send a compound same-chain gesture, and both app views follow guarded macro fan-out. The
+[batch scenarios](scenarios/README.md) cover both rejection paths as well as successful adoption.
+The file backend verified audio during a refused batch and recorded zero render-thread
+allocations. The engine and pedal-service suites, ljoss's macOS and iOS builds and loopback
+fixture, rigpa's tests and all twelve TLC and Chromium scenario checks passed.
+
+**D17 cross-chain batches (2026-11-27).** A guarded numeric gesture can span chains. The engine
+preflights all targets at one render boundary, publishes one exact outcome and revision, and
+stages one shared history step. The file backend verifies both channels first change at the same
+block and both remain unchanged if the second chain refuses a member, with zero render-thread
+allocations. Service replay verifies shared undo after restart. Both live app fixtures see the
+whole revision and the 14 model and browser cases include the cross-chain success and refusal.
+[Engine contract](../namchain/docs/daemon.md#guarded-live-parameter-handoff) · [Scenarios](scenarios/README.md)
+
+**D17 rapid recall (2026-11-27).** A managed selection checks the target preset's retained edits
+inside the engine. The regression fixture switches away from Clean while its edit reader is
+stalled. An early return is refused and Lead keeps playing. Once replay has caught up, a fresh
+request recalls the verified working value and history while storage is offline, and the new
+load can accept further edits. The engine fixture verifies identity across a rename and discards
+a warmed playback plan with a previous temporary adjustment. Lost selection replies are reported
+as unknown. The service checks recall even before its reader starts after a restart. Both views
+preserve the refusal message. TLC and Chromium cover the steps and
+TLC rejects a model that allows the stale recall.
+[Recall contract](docs/pedal-service.md#keeping-the-rig-d17-o4) · [Scenario](scenarios/cases/rapid-recall-awaits-applied-edit.json)
+
+**D17 structural handoff prerequisite (2026-11-27).** A complete set of chain plans and ramps
+now reaches the renderer in one ring publication. The existing stagger between fades stays in
+place to protect audio headroom. [Engine transitions](../namchain/docs/transitions.md#the-structural-transition)
+
+**D17 timed structural handoff (2026-11-27).** A guarded whole-document edit compiles on a worker
+and checks its load, document revision and permit again before the renderer claims the complete
+publication. Physical motion can invalidate it during compilation or at the handoff. The renderer
+budgets queued audio and staggered fades. The file-backed test verifies that an expired graph
+contributes no audio and that adoption allocates nothing on the render thread. The live service
+fixture verifies autosave and undo while expression remains temporary. Five scenarios cover
+adoption, preparation timeout, output expiry, a new load and physical takeover.
+[Engine contract](../namchain/docs/daemon.md#guarded-structural-document-edit) · [Scenarios](scenarios/README.md)
+
+**D17 retained structural edits (2026-11-28).** A guarded graph edit reserves feed capacity
+before adoption and contributes an ordered, exact effect. On restart `pedald` applies it to
+the verified working preset and keeps the preset value for controls the edit merely echoed.
+Live tests cover an edit between two numeric changes, a lost acknowledgement, and recall
+while storage is offline. The [recovery scenario](scenarios/cases/retained-structural-recovery.json)
+checks the graph and undo commit while temporary expression continues to play. TLC rejected a
+variant that stored the temporary value.
+
+**D17 guarded graph editors (2026-11-28).** ljoss and rigpa submit normal graph edits from
+their confirmed load and document revision. A graph is pending until the renderer returns
+its outcome. Rigpa uses guarded document patches for block bypass, model selection and
+discrete parameters. The live fixtures cover adoption, delayed delivery that leaves the
+confirmed graph in place and an applied change recovered after feedback returns. The real
+service fixture confirms that a guarded block bypass saves one undo step and leaves the
+output bypass disengaged. [Delivery timeout scenario](scenarios/cases/structural-edit-delivery-timeout.json)
+
+**D17 timed engine selection (2026-11-28).** `namchaind` now has guarded cold and warm
+activation. Cold preparation runs on a worker, and warm handover reuses the prepared content.
+The renderer checks the output window before granting a new load. Cold Lite-first activation
+can promote the Full in the background under the same load. A local selector can withdraw a
+request by identity before the renderer claims it, and can carry the original trigger deadline.
+File-output tests verify that late activation leaves the original audio intact.
+[Engine contract](../namchain/docs/daemon.md#timed-preset-selection) · [Scenarios](scenarios/README.md)
+
+**Next for D17.** Follow the [implementation sequence](docs/pedal-owns-state.md#implementation-milestones).
+The normal UART path now uses timed activation and commits its bank position from the terminal
+result. Bank updates carry an order revision and resolve pending physical selection before
+changing the order. The model and viewer cover both possible orders of the race.
+Local tests cover the terminal renderer result, a lost receipt, a stale trigger, and
+failure to store the bank order. The 250 ms development deadline still needs output-jack
+measurements.
+[Cancellation wins](scenarios/cases/bank-reorder-cancels-relative-selection.json) ·
+[Renderer wins](scenarios/cases/bank-reorder-follows-applied-selection.json)
+
+ljoss and rigpa now use the same timed activation for ordinary preset picking, with load
+and bank permits from the service stream. Both bank editors carry the revision they began
+editing. The ljoss live fixture holds an app selection in transit and checks refusal and
+recovery. [App selection expiry](scenarios/cases/app-selection-expires-in-transit.json)
+
+The library routes now reserve names before writing files off the control loop. Create-and-select
+and active-preset deletion report file, bank and renderer results separately. A slow create keeps
+the committed preset even if the original live permit expires.
+[Timely create and selection](scenarios/cases/library-create-and-select-in-time.json) ·
+[Slow storage and expired selection](scenarios/cases/library-create-commits-after-selection-expires.json)
+
+Shared Undo and Redo now use the observed history head, load and playing revision. The service
+folds the retained adoption into history before reporting success. The local service tests check
+competing requests, deadline expiry, expression continuing over Undo and Redo, and replay after
+two service restarts with a storage outage between them. Both app fixtures Undo and Redo a second
+client's edit on the same load using the retained history protocol.
+[Competing requests](scenarios/cases/competing-undo-same-history-head.json) ·
+[Restart after adoption](scenarios/cases/adopted-undo-replays-after-service-restart.json)
+
+Library rename, delete, replacement and named copy now accept a precondition on the stored preset.
+The writer checks it again after any concurrent save. Rigpa's copy and Save As also identify the
+load and sequence they intend to copy. Both app fixtures check that a stale rename leaves the
+current preset intact. [Delete races a preset save](scenarios/cases/library-delete-races-preset-save.json)
+
+An optional momentary dry output mapping now runs through UART 2.1, `pedald` and `namchaind`.
+It preserves the latched route and the selected preset. The host fixtures cover an earlier
+session's late release, owner disconnect and loss of CC delivery.
+[Late release after reconnect](scenarios/cases/momentary-dry-rejects-previous-session-release.json)
+
+Momentary effect bypass is implemented for blocks with one bypassable render node. The hold is
+scoped to the original load and plan, and the engine keeps it outside preset history and restart
+state. [Effect hold ends with its load](scenarios/cases/momentary-effect-ends-with-its-load.json)
+
+The service has an opt-in guard for legacy HTTP entry points. In this mode, raw event injection,
+unscoped selection and history requests, and unversioned bank replacements are refused. A library
+write requires the relevant preset revision, playing load and sequence, or a create-only
+precondition. A library change can commit independently of a refused selection. Local fixtures
+exercise the gate alongside guarded requests and physical input.
+
+`namchaind` has a matching opt-in gate for legacy rig writes. Retention also requires the local
+recall guard on selection. Mapped block toggles use the timed engine handoff as a performance
+change, and a committed library rename can update the playing label without rebuilding the
+render plan. In this mode a SIGHUP refresh keeps the playing load. The engine unit suite, the
+service fixtures, and the 37 models and viewer traces passed locally. The offline A2-Lite soak CLI
+missed its timing gate after a rebuilt serial run (p99 50.41% of the deadline, limit 50%).
+Continue the compatibility audit for mute, tuner, asset recovery and app paths before pinning
+the release set. Production deadlines and takeover and expiry measurements at the output jack
+remain open until the test-pedal run.
+
+Mute and panic now use a guarded output handoff. The engine keeps the dry latch and preset
+independent, and chain requests are scoped to the playing load. `namchainctl` and ljoss's engine
+session use the new request format on compatible engines. The local engine suite now passes,
+including the soak CLI. The file-backend and service fixtures cover expiry and stale scope,
+and the 38 scenarios pass their model and viewer checks. Continue with the tuner and with
+diagnostic callers that still send legacy mute requests.
+[Panic preserves dry bypass](scenarios/cases/panic-preserves-dry-bypass.json)
+
+Guarded engines now own the tuner. ljoss's pedal window and both rigpa layouts request it
+without changing the playing graph. The tuner reads capture and has its own output gate.
+The local runtime fixtures cover actual pitch and silence, preset selection while tuning,
+physical dismissal and refusal of an old request. Continue with mixed-version and pinned
+hardware validation, plus the remaining diagnostic and asset recovery paths.
+[Pedal tuner and preset switching](scenarios/cases/pedal-tuner-spans-preset-switch.json)
+
+Both app panels can dismiss their own pending tuner opening within the original permit.
+The engine cancels an unclaimed open or closes an applied open whose revision is still current.
+[Dismiss a pending tuner opening](scenarios/cases/dismiss-tuner-before-adoption.json)
+
+In guarded mode, a library refresh updates inventory and leaves the playing graph in place.
+A local engine test adds a missing model, verifies the refresh preserves the load, sequence
+and generation, then verifies a fresh guarded selection resolves the model. Compatibility
+mode still resolves stand-ins on refresh.
+
+Bench noise measurements on a guarded engine wait for the renderer to confirm the master mute.
+Cleanup restores the previous setting only while the receipt's engine run and mute revision
+are current. A subsequent mute or panic takes precedence, and a measurement whose mute could
+not be confirmed throughout is inconclusive. The local engine and real-service tests cover
+the restore and the competing mute. [Panic supersedes diagnostic mute](scenarios/cases/panic-supersedes-bench-mute.json)
+
+Panic also supersedes a conditional unmute that is still awaiting the renderer. The
+file-backend fixture checks that no audible samples follow the measurement mute in this
+ordering. [Panic cancels a queued diagnostic unmute](scenarios/cases/panic-cancels-queued-bench-restore.json)
+
+ljoss obtains dry-bypass offers before a button press. It pauses the control when the route
+read stalls and requires a fresh press after recovery. The app test delays the route replies
+with other control available. [Dry bypass waits for fresh route feedback](scenarios/cases/bypass-feedback-loss.json)
+
+Both apps send the tuner revision they observed. A fresh rig permit cannot make an old
+tuner switch press eligible after another user has dismissed the tuner. ljoss also captures
+the current permit before scheduling the network request. [Pedal tuner scenario](scenarios/cases/pedal-tuner-spans-preset-switch.json)
 
 **The pedal owns its state: D17, and the plan that gets there** (2026-11-07):
 [docs/pedal-owns-state.md](docs/pedal-owns-state.md). The pedal (pedald and `namchaind`) owns rigs,

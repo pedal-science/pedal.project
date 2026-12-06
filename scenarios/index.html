@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pedal scenarios</title>
+  <link rel="stylesheet" href="scenarios.css">
+  <script type="module" src="scenarios.js"></script>
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <h1>Pedal scenarios</h1>
+      <label for="case">Scenario <select id="case" disabled></select></label>
+    </header>
+    <p id="goal"></p>
+    <p id="error" role="alert" hidden></p>
+    <div id="scenario" hidden>
+      <div class="devices" aria-label="Devices">
+        <section class="pedal" data-device="rigpa" aria-labelledby="pedal-title">
+          <h2 id="pedal-title">Pedal</h2>
+          <div class="rigpa-screen">
+            <span id="rigpa-rig"></span>
+            <strong id="rigpa-gain">Gain 4</strong>
+          </div>
+          <div class="switches" role="img" aria-label="Three on-pedal footswitches">
+            <span id="switch-down">1</span><span id="switch-up">2</span><span>3</span>
+          </div>
+        </section>
+        <section class="midi" data-device="MIDI" aria-labelledby="midi-title">
+          <h2 id="midi-title">MIDI inputs</h2>
+          <div class="expression"><span id="expression">Expression</span></div>
+          <div class="switches" role="img" aria-label="Two MIDI momentary footswitches">
+            <span></span><span></span>
+          </div>
+          <p class="caption">Momentary footswitches</p>
+        </section>
+        <section class="tablet" data-device="ljoss" aria-labelledby="ljoss-title">
+          <div class="ljoss-screen">
+            <h2 id="ljoss-title">ljoss</h2>
+            <p id="link"></p>
+            <h3 id="ljoss-rig"></h3>
+            <strong id="ljoss-gain"></strong>
+            <p id="ljoss-bypass-control" hidden></p>
+            <p id="request"></p>
+          </div>
+        </section>
+      </div>
+      <section class="buffer" aria-labelledby="buffer-title">
+        <div class="section-heading">
+          <h2 id="buffer-title">Output buffer</h2>
+          <span>Illustrative waveforms · model ticks</span>
+        </div>
+        <div class="audio-strip" aria-label="Queued, audible and previously played audio blocks">
+          <div class="queued">
+            <div class="block-label">Queued · next block nearest playback</div>
+            <div id="queued-blocks"></div>
+          </div>
+          <div class="audible">
+            <div class="block-label"><span aria-hidden="true">🎧</span> At playback</div>
+            <div id="audible-block"></div>
+          </div>
+          <div class="played" id="played-audio" hidden>
+            <div class="block-label">Already played</div>
+            <div id="played-blocks"></div>
+          </div>
+        </div>
+        <dl class="state">
+          <div><dt>Renderer</dt><dd id="applied"></dd></div>
+          <div><dt>Active rig</dt><dd id="active-rig"></dd></div>
+          <div><dt>Working preset</dt><dd id="working"></dd></div>
+          <div><dt>Saved preset</dt><dd id="saved"></dd></div>
+          <div><dt>Saved undo steps</dt><dd id="saved-undo"></dd></div>
+          <div id="route-state" hidden>
+            <dt>Output route</dt><dd id="output-route"></dd>
+            <dt>Effect</dt><dd id="effect-bypass"></dd>
+          </div>
+          <div id="mute-row" hidden><dt>Output mute</dt><dd id="mute-state"></dd></div>
+          <div id="bench-restore-row" hidden><dt>Diagnostic restore</dt><dd id="bench-restore"></dd></div>
+          <div id="tuner-row" hidden><dt>Pedal tuner</dt><dd id="tuner-state"></dd></div>
+          <div id="checkpoint-state" hidden><dt>Playback checkpoint</dt><dd id="checkpoint"></dd></div>
+          <div id="storage-state" hidden><dt>Save progress</dt><dd id="storage"></dd></div>
+          <div id="consumer-state" hidden><dt>Preset service</dt><dd id="consumer"></dd></div>
+          <div id="retention-state" hidden><dt>Applied edit</dt><dd id="retention"></dd></div>
+          <div id="preparation-state" hidden><dt>Graph preparation</dt><dd id="preparation"></dd></div>
+          <div id="bank-state" hidden><dt>Bank position</dt><dd id="bank-position"></dd></div>
+          <div id="library-write-state" hidden><dt>Preset file</dt><dd id="library-write"></dd>
+            <dt>Bank order</dt><dd id="library-bank"></dd></div>
+          <div id="library-revision-state" hidden><dt>Stored preset revision</dt><dd id="library-revision"></dd>
+            <dt>Requested preset revision</dt><dd id="requested-library-revision"></dd></div>
+          <div id="output-hold-state" hidden><dt>UART session</dt><dd id="input-session"></dd>
+            <dt>Momentary dry</dt><dd id="output-hold"></dd>
+            <dt>Earlier release</dt><dd id="stale-release"></dd></div>
+          <div id="effect-hold-state" hidden><dt>Momentary effect</dt><dd id="effect-hold"></dd>
+            <dt>Target load</dt><dd id="effect-hold-load"></dd>
+            <dt>Earlier effect release</dt><dd id="old-effect-release"></dd></div>
+          <div id="history-state" hidden><dt>History head</dt><dd id="history-head"></dd>
+            <dt>ljoss Undo</dt><dd id="history-first"></dd>
+            <dt>rigpa Undo</dt><dd id="history-second"></dd>
+            <dt>History service</dt><dd id="history-consumer"></dd></div>
+          <div id="expression-state" hidden>
+            <dt>Live expression</dt><dd id="live-expression"></dd>
+            <dt>Working preset expression</dt><dd id="working-expression"></dd>
+            <dt>Saved preset expression</dt><dd id="saved-expression"></dd>
+          </div>
+          <div id="recall-state" hidden>
+            <dt>Clean recall</dt><dd id="recall"></dd>
+            <dt>Clean working gain</dt><dd id="recall-working"></dd>
+            <dt>Clean saved gain</dt><dd id="recall-saved"></dd>
+          </div>
+          <div id="batch-state" hidden>
+            <dt>Renderer delay</dt><dd id="render-delay"></dd>
+            <dt>Playback delay</dt><dd id="audible-delay"></dd>
+            <dt>Saved delay</dt><dd id="saved-delay"></dd>
+          </div>
+          <div id="voice-target-state" hidden><dt>Vocal target</dt><dd>Unavailable</dd></div>
+        </dl>
+      </section>
+      <section class="timeline" aria-labelledby="timeline-title">
+        <div class="section-heading">
+          <h2 id="timeline-title">Event timeline</h2>
+          <div class="controls">
+            <button id="reset" type="button">Reset</button>
+            <button id="previous" type="button">Previous</button>
+            <button id="next" type="button">Next</button>
+          </div>
+        </div>
+        <div id="step-details" aria-live="polite">
+          <strong id="actor"></strong>
+          <p id="note"></p>
+        </div>
+        <ol id="steps" aria-label="Jump to event"></ol>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

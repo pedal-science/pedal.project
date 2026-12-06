@@ -1,0 +1,105 @@
+{
+  "id": "timed-cold-selection-expires",
+  "title": "Cold preset preparation misses the deadline",
+  "goal": "Keep Clean playing when Lead cannot be compiled in time for the requested switch.",
+  "endTick": 5,
+  "leaseEnd": 2,
+  "events": [
+    "send",
+    "adoptSelection",
+    "cancelSelection",
+    "rejectLateDocument",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal",
+    "admit",
+    "finishCompile",
+    "stageDocument"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is confirmed and playing.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "savedUndo": 0,
+        "storage": "idle",
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "observedLocal": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "Footswitch",
+      "note": "The player asks for Lead from the current load.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "Lead needs compilation. The engine starts the worker while Clean keeps playing.",
+      "state": {
+        "request": "admitted",
+        "preparation": "compiling"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The next queued block of Clean reaches the output.",
+      "state": {
+        "tick": 1,
+        "queued": []
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The original selection expires while compilation is still running.",
+      "state": {
+        "tick": 2,
+        "link": "paused"
+      }
+    },
+    {
+      "event": "expire",
+      "actor": "namchaind",
+      "note": "The engine refuses the selection. Clean remains the selected preset.",
+      "state": {
+        "request": "expired"
+      }
+    },
+    {
+      "event": "finishCompile",
+      "actor": "namchaind",
+      "note": "The worker returns. Its candidate cannot enter the renderer without a fresh selection.",
+      "state": {
+        "preparation": "discarded"
+      }
+    }
+  ]
+}

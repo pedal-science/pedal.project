@@ -1,0 +1,133 @@
+<mxfile host="Electron">
+  <diagram name="Page-1" id="QoKbJvKJZWpoPWb8t3-s">
+    <mxGraphModel dx="963" dy="663" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="gFK-Qk_dsJJZ2hJ0Dhta-1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="" vertex="1">
+          <mxGeometry height="80" width="720" x="40" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-1" edge="1" parent="1" style="endArrow=none;html=1;rounded=0;defaultLabelBackgroundColor=page;labelPadding=0 4;strokeWidth=4;fillColor=#e51400;strokeColor=#B20000;" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="640" y="250" as="sourcePoint" />
+            <mxPoint x="640" y="90" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-34" parent="1" style="verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.radio.headphones;pointerEvents=1;labelPerimeter=1;fillColor=#1A1A1A;fontColor=#ffffff;strokeColor=#4D4D4D;strokeWidth=4;" value="" vertex="1">
+          <mxGeometry height="56" width="66" x="667" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-35" parent="1" style="shape=singleArrow;direction=north;whiteSpace=wrap;html=1;arrowWidth=0.42642857142857565;arrowSize=0.525;fillColor=#fad9d5;strokeColor=#ae4132;" value="" vertex="1">
+          <mxGeometry height="30" width="100" x="650" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-36" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#fad9d5;strokeColor=#ae4132;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="640" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-37" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#fad9d5;strokeColor=#ae4132;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="680" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-38" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#fad9d5;strokeColor=#ae4132;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="720" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-39" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="640" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-40" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="680" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-41" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="720" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-42" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="520" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-43" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="560" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-44" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="600" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-45" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="520" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-46" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="560" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-47" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="600" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-59" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="400" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-60" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="440" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-61" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="480" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-62" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="400" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-63" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="440" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-64" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="480" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-65" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="280" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-66" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="320" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-67" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="360" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-68" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="280" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-69" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="320" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-70" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="360" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-71" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="160" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-72" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="200" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-73" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="240" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-74" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="160" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-75" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="200" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-76" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="240" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-77" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="40" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-78" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="80" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-79" parent="1" style="shape=ext;double=0;rounded=0;whiteSpace=wrap;html=1;fillColor=#b0e3e6;strokeColor=#0e8088;" value="" vertex="1">
+          <mxGeometry height="80" width="40" x="120" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-80" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="40" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-81" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="80" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="si8nDeaq99QQxi5Os5V_-82" parent="1" style="pointerEvents=1;verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.waveforms.sawtooth;labelPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="40" width="40" x="120" y="140" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

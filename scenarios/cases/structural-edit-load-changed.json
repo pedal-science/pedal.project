@@ -1,0 +1,151 @@
+{
+  "id": "structural-edit-load-changed",
+  "title": "A preset change invalidates an in-progress compile",
+  "goal": "Leave the new preset alone when a candidate for the earlier load finishes.",
+  "endTick": 6,
+  "leaseEnd": 5,
+  "events": [
+    "send",
+    "admit",
+    "finishCompile",
+    "stageDocument",
+    "rejectLateDocument",
+    "adopt",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal",
+    "switchRig",
+    "rejectLoad",
+    "renderOutput"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean starts with the current graph and gain 4.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "The player adds a boost to the current rig revision.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The engine starts preparation on a worker. The running graph still owns the output.",
+      "state": {
+        "request": "admitted",
+        "preparation": "compiling"
+      }
+    },
+    {
+      "event": "switchRig",
+      "actor": "Footswitch",
+      "note": "Lead is selected while work for Clean is still in progress.",
+      "state": {
+        "load": 2,
+        "rig": "Lead",
+        "applied": 8,
+        "working": 8,
+        "saved": 8
+      }
+    },
+    {
+      "event": "rejectLoad",
+      "actor": "namchaind",
+      "note": "The old request's load is no longer the current load.",
+      "state": {
+        "request": "stale"
+      }
+    },
+    {
+      "event": "finishCompile",
+      "actor": "namchaind",
+      "note": "The compiled result belongs to the earlier run of Clean.",
+      "state": {
+        "preparation": "discarded"
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "Audio",
+      "note": "The renderer queues Lead after the remaining Clean block.",
+      "state": {
+        "queued": [
+          4,
+          8
+        ]
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss follows Lead.",
+      "state": {
+        "observed": 8,
+        "observedRig": "Lead"
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The pedal display follows Lead.",
+      "state": {
+        "observedLocal": 8,
+        "localRig": "Lead"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The last buffered Clean block finishes.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          8
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Lead is audible, with no contribution from the discarded edit.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 8
+      }
+    }
+  ]
+}

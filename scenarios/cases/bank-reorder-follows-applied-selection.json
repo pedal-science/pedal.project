@@ -1,0 +1,149 @@
+{
+  "id": "bank-reorder-follows-applied-selection",
+  "title": "Bank reorder follows an applied step",
+  "goal": "Show where Lead moved after its selection was adopted.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "send",
+    "adoptSelection",
+    "cancelSelection",
+    "rejectLateDocument",
+    "expire",
+    "tick",
+    "observe",
+    "observeLocal",
+    "stageWarmSelection",
+    "confirmBankSelection",
+    "reorderBank"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing and Lead is ready in the warm set.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "savedUndo": 0,
+        "storage": "idle",
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "observedLocal": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "preparation": "idle",
+        "bankRevision": 1,
+        "bankPosition": 0,
+        "bankRig": "Clean"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "Footswitch",
+      "note": "The player steps to the next preset in the confirmed bank order.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "stageWarmSelection",
+      "actor": "namchaind",
+      "note": "The engine asks the warm renderer to release Lead so that it can take over.",
+      "state": {
+        "request": "admitted",
+        "preparation": "staged"
+      }
+    },
+    {
+      "event": "adoptSelection",
+      "actor": "namchaind",
+      "note": "The renderer checks the remaining playback time and adopts Lead under a new load. Clean's buffered audio is still ahead of it.",
+      "state": {
+        "load": 2,
+        "rig": "Lead",
+        "request": "applied",
+        "preparation": "installed",
+        "applied": 8,
+        "queued": [
+          4,
+          8
+        ],
+        "working": 8,
+        "saved": 8
+      }
+    },
+    {
+      "event": "confirmBankSelection",
+      "actor": "pedald",
+      "note": "The renderer had already adopted Lead. The service confirms Lead in its original position first.",
+      "state": {
+        "bankPosition": 1,
+        "bankRig": "Lead"
+      }
+    },
+    {
+      "event": "reorderBank",
+      "actor": "pedald",
+      "note": "The reorder puts the already selected Lead first in the bank.",
+      "state": {
+        "bankRevision": 2,
+        "bankPosition": 0
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss shows the confirmed selection and its preset.",
+      "state": {
+        "observed": 8,
+        "observedRig": "Lead"
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel shows the same adopted selection.",
+      "state": {
+        "observedLocal": 8,
+        "localRig": "Lead"
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The already queued Clean block plays first.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          8
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The first block affected by the switch reaches the output.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 8
+      }
+    }
+  ]
+}

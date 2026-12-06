@@ -1,25 +1,18 @@
-"""Resume: come back after a power cycle with the rig you left (docs/pedal-service.md, "Resume").
+"""An independent playback checkpoint and its engine-readable boot projection."""
 
-This is `pedal-resume`'s job, folded into the service so that there is one writer of
-`last.json` rather than two. `seed()` runs as root before namchaind starts (its
-`ExecStartPre`), so it is also the place that makes the tree under `/var/lib/pedal` belong
-to the service's user; `tick()` runs in the service, at the same 1 Hz the engine is polled.
-
-The save rule is the design's, with one addition the engine made necessary: watch
-`generation`, `params_applied` **and the rig the engine says it is running** (`rig`,
-`rig_name`, `rig_source`), read `rig.get` once those have been still for `settle_s`, and write
-only if the document differs from what is already on the card. The extra three are not
-decoration: a `rig.load` — what the service itself does for a footswitch, and what ljoss does
-when it sends a rig — moves the rig's path and name and leaves `generation` and
-`params_applied` exactly where they were (measured against namchaind 2026-10-02, `--backend
-null`). Watching the counters alone would never save a switch. A knob drag, meanwhile, moves
-neither the path nor the name, so the counters are still what make that one write instead of
-hundreds.
-"""
+from concurrent.futures import Future
+from contextlib import contextmanager
+from dataclasses import dataclass
+import fcntl
+import hashlib
 import json
 import os
+import queue
 import shutil
 import subprocess
+import threading
+
+from .engine import EngineError
 
 
 def write_atomic(path, text):
@@ -56,6 +49,28 @@ def write_atomic_plain(path, text):
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+PRESET_ID_KEY = "_pedald_preset_id"
+
+
+def without_preset_identity(document):
+    """The library's identity belongs to the preset file, outside the playable document."""
+    meta = document.get("meta") if isinstance(document, dict) else None
+    if not isinstance(meta, dict) or PRESET_ID_KEY not in meta:
+        return document
+    result, meta = dict(document), dict(meta)
+    del meta[PRESET_ID_KEY]
+    if meta:
+        result["meta"] = meta
+    else:
+        del result["meta"]
+    return result
+
+
+def valid_preset_id(identity):
+    return (isinstance(identity, str) and len(identity) == 32
+            and all(char in "0123456789abcdef" for char in identity))
 
 
 def strip_ephemeral(document):
@@ -109,6 +124,7 @@ def strip_ephemeral(document):
         out["connections"] = healed
         return out, True
 
+    document = without_preset_identity(document)
     chains = document.get("chains")
     if not isinstance(chains, list):
         out, changed = strip_graph(document)
@@ -131,31 +147,98 @@ def canonical(document):
     return json.dumps(document, sort_keys=True, separators=(",", ":"))
 
 
+def checksum(document):
+    return hashlib.sha256(canonical(document).encode("utf-8")).hexdigest()
+
+
+def _read(path, log):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            document = json.load(handle)
+        return document if isinstance(document, dict) else None
+    except FileNotFoundError:
+        return None
+    except (ValueError, OSError) as exc:
+        log(f"could not read {path}: {exc}")
+        return None
+
+
+def _rig_document(document):
+    return isinstance(document, dict) and (isinstance(document.get("chains"), list)
+                                           or isinstance(document.get("nodes"), list))
+
+
+def _verify_record(record):
+    if record is None or record.get("format") != 2:
+        return False
+    document, overlay = record.get("document"), record.get("overlay")
+    if not _rig_document(document) or not isinstance(overlay, list):
+        return False
+    if (document.get("name") != record.get("rig") or not isinstance(record.get("rig"), str)
+            or type(record.get("seq")) is not int or not isinstance(record.get("load_id"), str)
+            or type(record.get("provenance_complete")) is not bool):
+        return False
+    if not all(isinstance(row, list) and len(row) == 4 and all(isinstance(x, str) for x in row)
+               and row[3] in ("perf", "foreign", "unverified") for row in overlay):
+        return False
+    return checksum({key: value for key, value in record.items() if key != "checksum"}) == record.get("checksum")
+
+
+@dataclass(frozen=True)
+class PlaybackSource:
+    """The follower's load and revision, with the provenance observed for that revision."""
+
+    name: str | None
+    load_id: str | None
+    seq: int
+    overlay: tuple
+    classified: bool = True
+
+
 class Resume:
     def __init__(self, engine, rigs_root, *, name="last.json",
                  default_rig="/etc/pedal/default-rig.json", settle_s=2.0,
-                 state_root="/var/lib/pedal/state", owner="pedal", log=None, after_save=None):
+                 max_age_s=5.0, state_root="/var/lib/pedal/state", owner="pedal", log=None):
         self.engine = engine
         self.rigs_root = rigs_root
-        self.name = name
+        self.path = os.path.join(rigs_root, name)
         self.default_rig = default_rig
-        self.settle_s = settle_s
+        self.settle_ms = settle_s * 1000
+        self.max_age_ms = max_age_s * 1000
         self.state_root = state_root
+        self.record_path = os.path.join(state_root, "resume.json")
         self.owner = owner
         self.log = log or (lambda _msg: None)
-        # Told the canonical form of what `last.json` holds, each time it is looked at, so
-        # `state/resume.json` always describes the file beside it.
-        self.after_save = after_save or (lambda _text: None)
-        self.written = None       # canonical form of the document on the card
-        self.last_key = None      # the engine's own account of what is running, as last seen
-        self.quiet_since = None   # when that key last changed
-        self.saved_key = None     # the key we have already saved for
+        self.observed = None
+        self.quiet_since = None
+        self.dirty_since = None
+        self.saved = None
+        self.future = None
+        self._requests = queue.SimpleQueue()
+        self._thread = threading.Thread(target=self._run, name="pedald-checkpoint", daemon=True)
 
-    # ------------------------------------------------------------------ seed (root)
+    @contextmanager
+    def _writing(self):
+        os.makedirs(self.state_root, exist_ok=True)
+        with open(os.path.join(self.state_root, ".resume.lock"), "a+b") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    def read(self):
+        """Return the coherent document and provenance. Read the older pair for migration."""
+        record = _read(self.record_path, self.log)
+        if _verify_record(record):
+            return record["document"], record, "checkpoint"
+        last = _read(self.path, self.log)
+        if record is None and not os.path.exists(self.record_path):
+            return last, None, "legacy"
+        if (record and "format" not in record and _rig_document(last)
+                and record.get("hash") == checksum(last)):
+            return last, record, "legacy"
+        return last, record, "stored_preset"
+
     def _own(self, path):
-        """Give the service's user the directories it writes. Best effort, root only: seed
-        runs from namchaind's ExecStartPre, which is root, and the design asks it to keep the
-        tree that way so the service itself never has to be root."""
+        """Give the service's user the directories it writes when seeding as root."""
         if os.geteuid() != 0:
             return
         try:
@@ -164,60 +247,106 @@ class Resume:
         except (OSError, subprocess.SubprocessError) as exc:
             self.log(f"could not chown {path} to {self.owner}: {exc}")
 
-    def seed(self):
-        path = os.path.join(self.rigs_root, self.name)
+    def seed(self, stored=None):
+        """Regenerate the startup rig from a checkpoint, or fall back to a stored rig."""
         os.makedirs(self.rigs_root, exist_ok=True)
         os.makedirs(self.state_root, exist_ok=True)
         self._own(self.rigs_root)
         self._own(self.state_root)
-        if os.path.exists(path):
-            self.log(f"resuming {path}")
-            return 0
-        with open(self.default_rig) as handle:
-            write_atomic(path, handle.read())
-        self.log(f"no saved rig yet; seeded {path} from {self.default_rig}")
+        with self._writing():
+            document, record, mode = self.read()
+            if mode == "stored_preset" or not _rig_document(document):
+                name = (record or {}).get("rig") or (document or {}).get("name")
+                document = stored(name) if stored else None
+                if not _rig_document(document):
+                    document = _read(self.default_rig, self.log)
+                if not _rig_document(document):
+                    self.log("no valid playback checkpoint or stored preset to seed")
+                    return 1
+                document = without_preset_identity(document)
+                mode = "stored_preset"
+            self._project(document, record.get("preset_id") if mode == "checkpoint" else None)
+        self.log(f"prepared {self.path} from {mode}")
         return 0
 
-    # ------------------------------------------------------------------ run (the service)
-    def running_document(self):
-        try:
-            reply = self.engine.rig_get()
-        except Exception as exc:                      # EngineError; never fatal here
-            self.log(f"rig.get failed: {exc}")
-            return None
-        document = reply.get("document")
-        return document if isinstance(document, dict) else None
+    def _project(self, document, preset_id=None):
+        if valid_preset_id(preset_id):
+            document = dict(document, meta={**(document.get("meta") or {}), PRESET_ID_KEY: preset_id})
+        if _read(self.path, self.log) != document:
+            write_atomic(self.path, json.dumps(document, indent=2) + "\n")
 
-    def tick(self, now_ms, status):
-        """One pass of the save rule. `status` is an engine.status report; never raises."""
-        key = (status.get("generation"), status.get("params_applied"), status.get("rig"),
-               status.get("rig_name"), status.get("rig_source"))
-        if key != self.last_key:
-            self.last_key = key
+    def start(self):
+        self._thread.start()
+
+    def stop(self):
+        self._requests.put(None)
+        self._thread.join(timeout=2.0)
+        if self._thread.is_alive():
+            self.log("playback checkpoint worker did not finish before shutdown")
+
+    def tick(self, now_ms, source):
+        """Schedule at most one capture, with a maximum wait even while the input keeps moving."""
+        if self.future is not None and self.future.done():
+            result = self.future.result()
+            if result is not None:
+                self.saved, capture_at = result
+                self.dirty_since = capture_at
+            self.future = None
+        if source is None or not source.name:
+            return
+        if source != self.observed:
+            self.observed = source
             self.quiet_since = now_ms
+        if source == self.saved:
+            self.dirty_since = None
             return
-        if key == self.saved_key:
-            return
-        if self.quiet_since is None or now_ms - self.quiet_since < self.settle_s * 1000:
-            return
-        document = self.running_document()
-        if document is None:
-            return
-        # A client's view node is never part of the rig that comes back (namchain docs/tuner.md):
-        # saving it would boot the pedal muted, with a node no editor draws.
-        document = strip_ephemeral(document)
-        text = canonical(document)
-        if text == self.written:
-            self.saved_key = key
-            self.after_save(text)
-            return
-        path = os.path.join(self.rigs_root, self.name)
+        if self.dirty_since is None:
+            self.dirty_since = now_ms
+        due = now_ms - self.dirty_since >= self.max_age_ms
+        quiet = now_ms - self.quiet_since >= self.settle_ms
+        if self.future is None and (quiet or due):
+            self.future = Future()
+            self._requests.put((self.future, source, now_ms, due))
+
+    def _run(self):
         try:
-            write_atomic(path, json.dumps(document, indent=2) + "\n")
-        except OSError as exc:
-            self.log(f"could not save {path}: {exc}")
-            return
-        self.written = text
-        self.saved_key = key
-        self.after_save(text)
-        self.log(f"saved {path} (generation {key[0]}, params_applied {key[1]}, rig {key[3]!r})")
+            while (request := self._requests.get()) is not None:
+                future, source, now_ms, due = request
+                try:
+                    saved = self._capture(source, due)
+                except (EngineError, OSError, ValueError) as exc:
+                    self.log(f"could not checkpoint playback: {exc}")
+                    saved = False
+                future.set_result((source, now_ms) if saved else None)
+        finally:
+            self.engine.close()
+
+    def _capture(self, source, due):
+        reply = self.engine.playback_checkpoint()
+        if reply is None:
+            return False
+        document = reply.get("document")
+        if not _rig_document(document):
+            return False
+        document = strip_ephemeral(document)
+        name, seq, load_id = document.get("name"), reply.get("seq"), reply.get("load_id")
+        if not isinstance(name, str) or not name or not isinstance(seq, int) or not isinstance(load_id, str):
+            return False
+        exact = (name, seq, load_id) == (source.name, source.seq, source.load_id)
+        if not exact and not due:
+            return False
+        # Only the matching revision can borrow provenance from the follower. At the maximum
+        # interval keep the newer sound, with unclassified differences protected on restart.
+        record = {"format": 2, "rig": name, "seq": seq, "load_id": load_id, "document": document,
+                  "overlay": list(source.overlay) if exact else [],
+                  "provenance_complete": exact and source.classified}
+        scope = (reply.get("edit_feed") or {}).get("preset_id", "")
+        preset_id = scope.partition(":")[0]
+        if valid_preset_id(preset_id):
+            record["preset_id"] = preset_id
+        record["checksum"] = checksum(record)
+        with self._writing():
+            if _read(self.record_path, self.log) != record:
+                write_atomic_plain(self.record_path, json.dumps(record, ensure_ascii=False) + "\n")
+            self._project(document, record.get("preset_id"))
+        return True

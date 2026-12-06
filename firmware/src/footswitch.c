@@ -168,8 +168,8 @@ void footswitch_poll_us(uint64_t now_us) {
         if (i == BYPASS_SWITCH && sw[i].pressed && !sw[i].long_done &&
             now_us - sw[i].down_us >= LONG_PRESS_US) {
             // Taken while the switch is still down, so the player hears it without letting go.
-            // The service turns this into its tuner, whose node a client mounts to mute the rig;
-            // a relay comes with step 6. The release that follows this sends 0 only, so the hold
+            // The service toggles the pedal's output route independently of the tuner.
+            // The release that follows this sends 0 only, so the hold
             // is not also a tap.
             sw[i].long_done = true;
             printf("fs: hold on %u -> bypass_toggle\n", i + 1);

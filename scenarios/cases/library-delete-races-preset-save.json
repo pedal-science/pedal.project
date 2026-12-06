@@ -1,0 +1,41 @@
+{
+  "id": "library-delete-races-preset-save",
+  "title": "Delete meets a newer saved revision",
+  "goal": "Refuse a stale delete at the writer without changing the bank or playback.",
+  "endTick": 3,
+  "leaseEnd": 2,
+  "events": ["requestLibraryDelete", "saveLibraryRevision", "resolveLibraryDelete", "tick"],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing. The library view shows Lead at its first saved revision.",
+      "state": {
+        "tick": 0, "queued": [4], "audible": 4, "applied": 4, "working": 4,
+        "saved": 4, "savedUndo": 0, "storage": "idle", "checkpoint": 0,
+        "dry": false, "localDry": false, "observedDry": false, "effectBypass": false,
+        "observed": 4, "observedLocal": 4, "link": "live", "request": "idle",
+        "physical": "idle", "load": 1, "rig": "Clean", "observedRig": "Clean", "localRig": "Clean",
+        "libraryRevision": 1, "requestedLibraryRevision": 0, "libraryWrite": "idle", "libraryBank": "idle"
+      }
+    },
+    {
+      "event": "requestLibraryDelete",
+      "actor": "ljoss",
+      "note": "The player asks to delete Lead at the revision shown. The first check passes.",
+      "state": {"requestedLibraryRevision": 1, "libraryWrite": "writing"}
+    },
+    {
+      "event": "saveLibraryRevision",
+      "actor": "pedald",
+      "note": "An outstanding preset save publishes a newer Lead before delete acquires the file lock.",
+      "state": {"libraryRevision": 2}
+    },
+    {
+      "event": "resolveLibraryDelete",
+      "actor": "pedald",
+      "note": "The revision check under the file lock refuses the delete. Lead stays in the bank and Clean keeps playing.",
+      "state": {"libraryWrite": "stale"}
+    }
+  ]
+}

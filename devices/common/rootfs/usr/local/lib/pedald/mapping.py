@@ -6,8 +6,8 @@ decides *what* an event means and returns an action, and the daemon does the cal
 writing.
 
 v1, as staged: `rig_up`/`rig_down` step through the bank and wrap, `rig_select` picks within
-it, the `bank_*` kinds move the window, and `bypass_*` mirrors the relay's state for the
-panel and the app without an engine call. `cc` and `pc` go through `midi-map.json`, which is
+it, the `bank_*` kinds move the window, and `bypass_*` asks to set or toggle the output route.
+`cc` and `pc` go through `midi-map.json`, which is
 written by hand until v3 adds an endpoint. With no `bank.json` the bank is the library's rigs
 by name, eight to a bank (R15), so the service works with nothing configured.
 
@@ -49,7 +49,6 @@ class Mapping:
         self.bank = self._start_bank(bank)
         self.rig = self._start_rig(bank)
         self.hint = self.rig
-        self.bypass = False
         # The direction the player last stepped in, which is the direction the ready set is in
         # (D10): `neighbour` reads it, `_step` writes it. Up, before any press.
         self.direction = 1
@@ -121,6 +120,8 @@ class Mapping:
     def note_rig(self, name):
         """The engine's `rig_name` is the truth; the bank gives it a position (R3). A rig the
         bank does not have stays where the hint was, so the next press steps from there."""
+        if self.current_name() == name:
+            return self.rig
         index = self.index_of(name)
         if index >= 0:
             self.rig = index
@@ -199,6 +200,15 @@ class Mapping:
         return False
 
     # ------------------------------------------------------------------ events
+    def is_output_hold(self, cc):
+        return self.map.get("cc", {}).get(str(int(cc))) == {"hold": "output_bypass"}
+
+    def effect_hold_target(self, cc):
+        spec = self.map.get("cc", {}).get(str(int(cc)))
+        hold = spec.get("hold") if isinstance(spec, dict) else None
+        element = hold.get("block") if isinstance(hold, dict) else None
+        return element if isinstance(element, str) and element else None
+
     def is_trigger(self, kind, a=0, b=0):
         """Whether this event is one a player would expect to do something, so a view is told what it
         did. A CC's release isn't, nor is a CC or PC nothing is mapped to: a sweep on an unmapped
@@ -224,11 +234,9 @@ class Mapping:
         if kind == "bank_select":
             return self._move_bank(0, absolute=int(a))
         if kind == "bypass_set":
-            self.bypass = bool(a)
-            return {"action": "tuner", "on": self.bypass}
+            return {"action": "bypass", "on": bool(a)}
         if kind == "bypass_toggle":
-            self.bypass = not self.bypass
-            return {"action": "tuner", "on": self.bypass}
+            return {"action": "bypass", "toggle": True}
         if kind == "cc":
             # Every cc in the map is a switch-type trigger, read as on or off at 64: a
             # footswitch or a MIDI pedal's button sends 127 and 0, and only the press acts
@@ -329,12 +337,17 @@ class Mapping:
         if not self.is_usable(name):
             self._refused(name, index if index >= 0 else None)
             return None
-        if index < 0:
+        if index >= 0:
+            if self.current_name() != name:
+                self.rig = index
+        else:
             # A rig in no bank of ours: the window moves to the bank that has it.
             for number, bank in enumerate(self.banks):
                 if name in bank:
                     self.bank, self.rig = number, bank.index(name)
                     break
+            else:
+                self.rig = -1
         return {"action": "load", "rig": name}
 
 

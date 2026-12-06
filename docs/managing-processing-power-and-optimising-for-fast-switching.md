@@ -4,10 +4,10 @@
 D5). **Implemented and measured**, item by item below: P1, P2, P3, P5, P6, P7 and P9 are done;
 **P4 and P8 are not**, and both were waiting on P6's inactive core, which now exists with a defined
 owner. vip's cost table was measured 2026-10-08
-([bench-results/2026-10-08-cost-table-vip](bench-results/2026-10-08-cost-table-vip/README.md): 14 rows,
+([bench-results/2026-10-08-cost-table-vip](../bench-results/2026-10-08-cost-table-vip/README.md): 14 rows,
 E2 reproduced, T2 not falsified over 16 rigs), and the core rules, T6, P6 and T10's second hour are
 measured in
-[bench-results/2026-10-09-core-rules-vip](bench-results/2026-10-09-core-rules-vip/README.md). T1, T2,
+[bench-results/2026-10-09-core-rules-vip](../bench-results/2026-10-09-core-rules-vip/README.md). T1, T2,
 T3 (three of its four), T6 and T10 have been run — T10 twice, the second time on the amended rules
 with the warm set live and a warm document rendering beside the audible one for the whole hour (gate
 PASS: 0 xruns, 0 overruns, worst block 78.4%); T4's three paths are unit tests; T8's falsifier and
@@ -330,7 +330,7 @@ overruns and lag. *Deliverable:* `tools/warm/namchain-warm-bench.cpp`, a new mod
 *Verification:* reproduce E2's 8 Full and 30 Lite within ±1 on vip, and E1's 5 model+cab rigs on piv.
 **Measured: 9 Full and 30 Lite** on vip (the p99 bar D2 step 4 now names), and the E1 shape is the
 `rig` mode's one-model-plus-cab rig rather than a piv run: piv is a version behind and was not
-disturbed. See [bench-results/2026-10-08-cost-table-vip](bench-results/2026-10-08-cost-table-vip/README.md).
+disturbed. See [bench-results/2026-10-08-cost-table-vip](../bench-results/2026-10-08-cost-table-vip/README.md).
 
 **P2 — the table and its plumbing (pp, nc). DONE 2026-10-08.** `devices/<host>/cost.json`, a schema in
 `devices/common`, the same file installed on the pedal where the engine reads it.
@@ -560,18 +560,18 @@ must fit is ruled out because the pedal ships with the meter on.
 Each test names what it pushes past the limit. The point is to find the edge *before* a player does,
 and to record the shape of the failure rather than a pass/fail.
 
-**Run so far.** 2026-10-08 ([bench-results/2026-10-08-cost-table-vip](bench-results/2026-10-08-cost-table-vip/README.md)):
+**Run so far.** 2026-10-08 ([bench-results/2026-10-08-cost-table-vip](../bench-results/2026-10-08-cost-table-vip/README.md)):
 T1 (**every unit's curve**), T2 (**16 rigs, nothing falsified**), three of T3's four adversaries, T4's
-unit paths, and P9's measurement. 2026-10-09 ([bench-results/2026-10-09-core-rules-vip](bench-results/2026-10-09-core-rules-vip/README.md)):
+unit paths, and P9's measurement. 2026-10-09 ([bench-results/2026-10-09-core-rules-vip](../bench-results/2026-10-09-core-rules-vip/README.md)):
 **T6** on both placements, **T10** twice (the second hour with the warm set live), and **T7's live
 half with T8's live falsifier** — eight switches through the engine, 0 xruns, warm lag 0–1 block.
-**Run 2026-10-10** ([bench-results/2026-10-10-t9-lite-first](bench-results/2026-10-10-t9-lite-first/README.md)):
+**Run 2026-10-10** ([bench-results/2026-10-10-t9-lite-first](../bench-results/2026-10-10-t9-lite-first/README.md)):
 **T9**, through pedald's event path and the engine's own switch — the Lite audible 41 ms after the
 press and the Full 320 ms after it, the refusal path holding on the pedal, and **the replay behind the
 Lite not running at all** (see its block; that is P8's second half and it is owed).
 **Not run:** T4's "while switching" half, **T5**, **T8's press storm** (its paced half through the
 service was measured on 2026-10-09, and the burst is where it broke — see
-[bench-results/2026-10-09-service-switch](bench-results/2026-10-09-service-switch/README.md)), and
+[bench-results/2026-10-09-service-switch](../bench-results/2026-10-09-service-switch/README.md)), and
 T9's physical footswitch press, which is 3.8's. Each test says what it waits on, and none is claimed.
 
 **T1 — the cliff, per unit.** For each unit, run n−2 … n+4 and record p50/p99/max/overruns/lag.
@@ -665,7 +665,7 @@ set when the audible core's own blocks approach the deadline) as the thing that 
 pre-calculation gets wrong. **Still open:** the engine holds one warm document, so a pedal with two
 footswitch neighbours cannot yet keep both warm — `kMaxDocuments` is 2, and the second warm document is
 D4's "one per inactive core" arriving as a real change to the warm set with its own measurement.
-[bench-results/2026-10-09-housekeeping-vip](bench-results/2026-10-09-housekeeping-vip/README.md) has
+[bench-results/2026-10-09-housekeeping-vip](../bench-results/2026-10-09-housekeeping-vip/README.md) has
 the four arms, the sweep, the caveats and the reproduction.
 
 **T6 — the IRQ arm (D5).** The audio IRQ on a render core (where it lives now, core 1) against the
@@ -688,7 +688,7 @@ the deadline either way, and the wait to run was **16.8 ns per wake on core 1 ag
 is a render core) and on where the preemption *lands* — which is P6's warm set, measured at 0–1 block
 of lag and 0 dropped blocks. **The footswitch-to-sound leg has still not been measured**: it needs
 the Pico in the loop (3.5). Both arms, both runs:
-[bench-results/2026-10-09-core-rules-vip](bench-results/2026-10-09-core-rules-vip/README.md), §2.
+[bench-results/2026-10-09-core-rules-vip](../bench-results/2026-10-09-core-rules-vip/README.md), §2.
 
 **T7 — rotation and refill.** Switch repeatedly so that every switch also loads and warms a new
 neighbour: the warm set slides while the player plays. *Measured:* the active rig's p99 during
@@ -706,7 +706,7 @@ switch latency distribution over a run of presses. The offline arm (`namchain-wa
 pins correctly and agrees on the load (device p99 107 µs = 8% of the deadline with a warm document
 beside it, warm lag 0 blocks). Its glitch verdict is **not** evidence for a cross-rig switch, and
 after four harness fixes the reason is measured rather than guessed
-([bench-results/2026-10-09-warm-bench-switch](bench-results/2026-10-09-warm-bench-switch/README.md)):
+([bench-results/2026-10-09-warm-bench-switch](../bench-results/2026-10-09-warm-bench-switch/README.md)):
 on the *same* rig on both sides the handover is an **exact match** — convergence −1000 dBFS (the
 detector's sentinel for no difference at all), dropout 0.00 ms, 14 switches, 0 deferred, no block
 over the deadline — and on two *different* rigs the convergence reading is the two rigs' own
@@ -730,7 +730,7 @@ and the engine-level storm — many `rig.switch` calls a second — is the cheap
 path's worst case, measured to the jack. This is the number that justifies D6 and the catch-up rules
 being real.
 **Run 2026-10-10, through the pedal, on `894b67c`**
-([bench-results/2026-10-10-t9-lite-first](bench-results/2026-10-10-t9-lite-first/README.md)): the
+([bench-results/2026-10-10-t9-lite-first](../bench-results/2026-10-10-t9-lite-first/README.md)): the
 press is driven through pedald's own `POST /event` and through the engine's `rig.switch`, a rig the
 pedal plays into a copy of itself, three runs an arm, with the warm set **verified empty at the press**
 (the service holds the neighbour warm, so a cold publish has to be made cold on purpose). Every time
@@ -787,7 +787,7 @@ for the core rules and for P6 together: one housekeeping core, the audio interru
 second document rendering on core 1 beside it for the whole hour. The audio path's p99 is six points
 worse than the October 8 hour (29% against 23%, worst 78% against 71%, the board 5 °C warmer) — that
 is what a warm rig costs the audible one, and it is a fraction of the headroom D3 reserves.
-[bench-results/2026-10-09-core-rules-vip](bench-results/2026-10-09-core-rules-vip/README.md) §5 has
+[bench-results/2026-10-09-core-rules-vip](../bench-results/2026-10-09-core-rules-vip/README.md) §5 has
 the two hours side by side.
 
 **T11 — thermal and clock.** One hour at full load; confirm 2.4 GHz uncapped holds on vip's cooling

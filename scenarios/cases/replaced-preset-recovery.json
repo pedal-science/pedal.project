@@ -1,0 +1,86 @@
+{
+  "id": "replaced-preset-recovery",
+  "title": "An edit outlives a preset that was replaced",
+  "goal": "Keep the new Clean preset and its undo history intact when an edit for the old Clean is recovered.",
+  "endTick": 5,
+  "leaseEnd": 4,
+  "events": [
+    "send", "admit", "adopt", "expire", "tick", "observe", "observeLocal", "stopConsumer", "startConsumer",
+    "replacePreset", "replayEdit", "classifyEdit", "beginSave", "projectPreset", "projectHistory", "finishSave",
+    "acknowledgeEdit"
+  ],
+  "steps": [
+    {
+      "event": "init", "actor": "Player",
+      "note": "Clean is active with gain 4. The preset file has its own identity.",
+      "state": {
+        "tick": 0, "queued": [4], "audible": 4, "applied": 4, "working": 4,
+        "saved": 4, "savedUndo": 0, "storage": "idle", "checkpoint": 0,
+        "dry": false, "localDry": false, "observedDry": false, "effectBypass": false,
+        "observed": 4, "observedLocal": 4, "link": "live", "request": "idle",
+        "physical": "idle", "load": 1, "rig": "Clean", "observedRig": "Clean", "localRig": "Clean",
+        "consumer": true, "retained": false, "covered": false, "acknowledged": false, "classified": false
+      }
+    },
+    {
+      "event": "send", "actor": "ljoss",
+      "note": "The player asks for gain 6 on this load of Clean.",
+      "state": {"request": "sent"}
+    },
+    {
+      "event": "admit", "actor": "namchaind",
+      "note": "The engine admits the edit with the old preset's identity and the current load.",
+      "state": {"request": "admitted"}
+    },
+    {
+      "event": "stopConsumer", "actor": "pedald",
+      "note": "The edit consumer stops. The engine still has the staged request and the current sound.",
+      "state": {"consumer": false}
+    },
+    {
+      "event": "adopt", "actor": "namchaind",
+      "note": "The renderer adopts gain 6 and retains that exact edit for the old preset's identity.",
+      "state": {"applied": 6, "queued": [4, 6], "request": "applied", "retained": true}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "The older block reaches playback first.",
+      "state": {"tick": 1, "queued": [6]}
+    },
+    {
+      "event": "replacePreset", "actor": "Player",
+      "note": "A different preset replaces the stored file under the same name. It has gain 4 and a new identity. The current sound continues.",
+      "state": {}
+    },
+    {
+      "event": "startConsumer", "actor": "pedald",
+      "note": "The service reconnects and checks the retained edit against the library's current identity.",
+      "state": {"consumer": true}
+    },
+    {
+      "event": "classifyEdit", "actor": "pedald",
+      "note": "The identity no longer resolves. The service records an unresolved edit durably and leaves the new preset and undo intact.",
+      "state": {"classified": true}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "The gain-6 block reaches playback from the old load.",
+      "state": {"tick": 2, "queued": [], "audible": 6}
+    },
+    {
+      "event": "observe", "actor": "ljoss",
+      "note": "ljoss shows the actual live value of 6. The preset file remains at 4.",
+      "state": {"observed": 6}
+    },
+    {
+      "event": "observeLocal", "actor": "rigpa",
+      "note": "The panel shows the live value next to the recovery state.",
+      "state": {"observedLocal": 6}
+    },
+    {
+      "event": "acknowledgeEdit", "actor": "pedald",
+      "note": "The engine can release the retained record because the unresolved outcome is stored.",
+      "state": {"retained": false, "acknowledged": true}
+    }
+  ]
+}

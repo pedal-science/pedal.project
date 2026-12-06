@@ -1,7 +1,7 @@
 """The Core-host end of the Pico link protocol.
 
 `docs/uart-protocol.md` is the contract, and both ends speak **draft 2** since 2026-10-06,
-version 2.0: every string is a `str8` — one length byte, then that many bytes — and a different
+version 2.1: every string is a `str8` — one length byte, then that many bytes — and a different
 major version is refused with `ERROR` rather than half-spoken. Draft 1 (a string ran to the end
 of the frame) is what the deployed pair spoke before that, and the wire here and the firmware's
 move together; a half-swapped link is a version mismatch, not a garbled rig name.
@@ -26,11 +26,13 @@ no `termios`, no sockets, no `hmac`. The UART itself (open, `stty`, `select`) be
 the caller, which hands `send` one complete frame to write.
 """
 
+import os
+
 # WELCOME's version. The firmware refuses a WELCOME from another major itself, and this end
 # refuses a HELLO from one: the two ends move together, so a mismatch has to be loud
 # (docs/uart-protocol.md, Session).
 VERSION_MAJOR = 2
-VERSION_MINOR = 0
+VERSION_MINOR = 1
 
 # ERROR codes (docs/uart-protocol.md, Messages).
 ERR_VERSION = 1
@@ -147,6 +149,8 @@ class Session:
         self._last_rx_ms = self._now_ms
         self._last_tx_ms = self._now_ms
         self._up = False
+        self._generation = 0
+        self._input_nonce = 0
         self._ping_nonce = 0
         # The seq of the last EVENT applied in this session. One EVENT is in flight at a
         # time, so a retransmit of that one is the only duplicate that can arrive; keeping
@@ -165,6 +169,10 @@ class Session:
     @property
     def session_up(self) -> bool:
         return self._up
+
+    @property
+    def input_session(self):
+        return self._generation if self._up else None
 
     # ------------------------------------------------------------------ input
     def feed(self, data: bytes) -> list[dict]:
@@ -305,6 +313,11 @@ class Session:
         }
 
     def _event(self, payload: bytes) -> list[dict]:
+        if len(payload) < 5:
+            return []
+        scoped = len(payload) >= 19
+        if scoped and int.from_bytes(payload[11:19], "little") != self._input_nonce:
+            return []  # bytes from the previous handshake cannot be acknowledged as new input
         seq = _byte_at(payload, 0)
         if seq is not None:
             # A repeat is acknowledged again: the Pico is retrying because it never saw
@@ -316,12 +329,17 @@ class Session:
         event = {
             "type": EVENT,
             "seq": seq,
+            "input_session": self.input_session,
             "source": _byte_at(payload, 1),
             "kind": _byte_at(payload, 2),
             "a": _byte_at(payload, 3),
             "b": _byte_at(payload, 4),
         }
-        if len(payload) >= 7:
+        if scoped:
+            event["scoped_input"] = True
+        if len(payload) >= 11 and payload[5:7] == b"\xff\xff":
+            event["edge_age_us"] = int.from_bytes(payload[7:11], "little")
+        elif len(payload) >= 7:
             event["edge_age_us"] = payload[5] | (payload[6] << 8)
         return [event]
 
@@ -329,12 +347,14 @@ class Session:
     def _start_session(self):
         """WELCOME, then the current STATE, then the link is up (Session, steps 2 and 3)."""
         self._up = True
+        self._generation += 1
+        self._input_nonce = int.from_bytes(os.urandom(8), "little") or 1
         # The dedupe belongs to the session: a Pico that reboots starts its seq again.
         self._last_event_seq = None
         self._last_tx_ms = self._now_ms
         self._write(frame(WELCOME, bytes((VERSION_MAJOR, VERSION_MINOR,
                                           self._heartbeat_ms & 0xFF, self._heartbeat_ms >> 8))
-                          + str8(self._service_version, MAX_PAYLOAD - 5)))
+                          + str8(self._service_version, MAX_PAYLOAD - 13) + self._input_nonce.to_bytes(8, "little")))
         self._emit_state()
 
     def _refuse_version(self, payload: bytes) -> list:
@@ -354,6 +374,10 @@ class Session:
         """Back to waiting for a HELLO. An EVENT still in the Pico's hand is its to drop."""
         self._up = False
         self._last_event_seq = None
+
+    def disconnect(self):
+        self._drop_session()
+        self._rx.clear()
 
     def tick(self, now_ms: int) -> None:
         """Take the time: end a silent session, and ping the Pico on a quiet link."""

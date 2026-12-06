@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Rigs, banks and the library — the domain picture behind pedal-service.md ("Keeping the rig",
+  "The event vocabulary, and the mapping tables") and D17 (pedal-owns-state.md).
+
+  It is hand-written SVG rather than a draw.io document because it is a figure about the model,
+  not a schematic to edit: keep it in step with the docs, and render it with
+      rsvg-convert -z 2 -o rigs-banks-library.png rigs-banks-library.svg
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="930" viewBox="0 0 1440 930"
+     font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+  <defs>
+    <style>
+      .ink   { fill: #1b1e22; }
+      .muted { fill: #666b73; }
+      .faint { fill: #8a8f97; }
+      .mono  { font-family: Menlo, 'DejaVu Sans Mono', monospace; }
+      .rule  { stroke: #e3dfd5; stroke-width: 1; }
+    </style>
+  </defs>
+
+  <rect width="1440" height="930" fill="#fdfdfb"/>
+
+  <!-- ===================== title ===================== -->
+  <text x="48" y="66" font-size="27" font-weight="700" letter-spacing="-0.4" class="ink">A rig, a bank, and the library</text>
+  <text x="48" y="97" font-size="14" class="muted">The library is every rig on the card. A bank is one page of them the footswitches walk. One rig is playing —</text>
+  <text x="48" y="117" font-size="14" class="muted">and what plays is namchaind’s own document, not a copy held in a bank.</text>
+
+  <!-- ===================== column headers ===================== -->
+  <text x="48" y="164" font-size="11" font-weight="700" letter-spacing="1.4" fill="#2b6d68">THE LIBRARY</text>
+  <text x="48" y="184" font-size="12.5" class="muted">one JSON document per rig, under <tspan class="mono" font-size="11.5">rigs/</tspan></text>
+
+  <text x="560" y="164" font-size="11" font-weight="700" letter-spacing="1.4" fill="#a2601c">THE BANKS</text>
+  <text x="560" y="184" font-size="12.5" class="muted">an ordered page of names — <tspan class="mono" font-size="11.5">state/bank.json</tspan></text>
+
+  <text x="1010" y="164" font-size="11" font-weight="700" letter-spacing="1.4" fill="#2b5c8c">WHAT IS PLAYING</text>
+  <text x="1010" y="184" font-size="12.5" class="muted">one document, and the rig held warm beside it</text>
+
+  <!-- banks reference the library by name: two slots, two rigs, crossing the gutter -->
+  <path d="M 576 270.5 C 540 270.5 500 251 458 251" stroke="#8a8f97" stroke-width="1.3" stroke-dasharray="4 3" fill="none"/>
+  <polygon points="458,247 458,255 450,251" fill="#8a8f97"/>
+  <path d="M 576 540.5 C 540 540.5 500 531 458 531" stroke="#8a8f97" stroke-width="1.3" stroke-dasharray="4 3" fill="none"/>
+  <polygon points="458,527 458,535 450,531" fill="#8a8f97"/>
+
+  <!-- ===================== panels ===================== -->
+  <rect x="48"  y="190" width="422" height="510" rx="14" fill="#f2f6f5"/>
+  <rect x="560" y="190" width="400" height="510" rx="14" fill="#fbf4e9"/>
+  <rect x="1010" y="190" width="382" height="510" rx="14" fill="#eef3f9"/>
+
+  <!-- ===================== A: the library ===================== -->
+  <text x="68" y="216" font-size="11.5" class="muted">Every rig is one JSON document.</text>
+
+  <!-- six rigs -->
+  <g>
+    <rect x="68" y="228" width="382" height="46" rx="8" fill="#ffffff" stroke="#e6e1d6"/>
+    <text x="84" y="256" font-size="14.5" font-weight="600" class="ink">Clean</text>
+
+    <rect x="68" y="284" width="382" height="46" rx="8" fill="#ffffff" stroke="#e6e1d6"/>
+    <text x="84" y="312" font-size="14.5" font-weight="600" class="ink">Crunch</text>
+
+    <rect x="68" y="340" width="382" height="46" rx="8" fill="#ffffff" stroke="#e6e1d6"/>
+    <text x="84" y="368" font-size="14.5" font-weight="600" class="ink">Lead</text>
+
+    <rect x="68" y="396" width="382" height="46" rx="8" fill="#ffffff" stroke="#e6e1d6"/>
+    <text x="84" y="424" font-size="14.5" font-weight="600" class="ink">Ambient Wash</text>
+
+    <rect x="68" y="452" width="382" height="46" rx="8" fill="#ffffff" stroke="#e6e1d6"/>
+    <text x="84" y="480" font-size="14.5" font-weight="600" class="ink">Crunch Lead</text>
+
+    <rect x="68" y="508" width="382" height="46" rx="8" fill="#ffffff" stroke="#e6e1d6"/>
+    <text x="84" y="536" font-size="14.5" font-weight="600" class="ink">Practice</text>
+  </g>
+
+  <!-- what else lives on the card -->
+  <rect x="68" y="572" width="382" height="118" rx="8" fill="#ffffff" stroke="#e6e1d6"/>
+  <text x="84" y="592" font-size="9.5" font-weight="700" letter-spacing="1" class="faint">ALSO ON THE CARD</text>
+  <text x="84" y="613" font-size="10" class="muted"><tspan class="mono" font-size="9.5">state/history/&lt;name&gt;.json</tspan><tspan> — this rig’s undo</tspan></text>
+  <text x="84" y="631" font-size="10" class="muted"><tspan class="mono" font-size="9.5">models/ · irs/</tspan><tspan> — the files a rig names, by id</tspan></text>
+  <text x="84" y="649" font-size="10" class="muted"><tspan class="mono" font-size="9.5">rigs/last.json</tspan><tspan> — what was playing; not listed</tspan></text>
+  <text x="84" y="667" font-size="10" class="muted"><tspan class="mono" font-size="9.5">state/resume.json</tspan><tspan> — which values were performance</tspan></text>
+
+  <!-- ===================== B: the banks ===================== -->
+  <text x="580" y="216" font-size="11.5" class="muted">A bank holds names, not rigs.</text>
+
+  <!-- bank 1: current -->
+  <text x="580" y="246" font-size="13.5" font-weight="700" class="ink">Bank 1</text>
+  <rect x="628" y="232" width="52" height="18" rx="9" fill="#2b5c8c"/>
+  <text x="654" y="245" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="middle">current</text>
+  <text x="940" y="246" font-size="10.5" text-anchor="end" class="muted">4 of 8</text>
+
+  <g>
+    <rect x="580" y="256" width="360" height="29" rx="7" fill="#ffffff" stroke="#e6ddcd"/>
+    <text x="592" y="275" font-size="9.5" class="faint">1</text>
+    <text x="610" y="275" font-size="13" font-weight="500" class="ink">Clean</text>
+
+    <rect x="580" y="291" width="360" height="29" rx="7" fill="#ffffff" stroke="#e6ddcd"/>
+    <text x="592" y="310" font-size="9.5" class="faint">2</text>
+    <text x="610" y="310" font-size="13" font-weight="500" class="ink">Crunch</text>
+
+    <rect x="580" y="326" width="360" height="29" rx="7" fill="#ffffff" stroke="#2b5c8c"/>
+    <text x="592" y="345" font-size="9.5" class="faint">3</text>
+    <text x="610" y="345" font-size="13" font-weight="600" class="ink">Lead</text>
+    <rect x="868" y="332" width="60" height="17" rx="8.5" fill="#2b5c8c"/>
+    <text x="898" y="344" font-size="9" font-weight="600" fill="#ffffff" text-anchor="middle">playing</text>
+
+    <rect x="580" y="361" width="360" height="29" rx="7" fill="#ffffff" stroke="#e6ddcd"/>
+    <text x="592" y="380" font-size="9.5" class="faint">4</text>
+    <text x="610" y="380" font-size="13" font-weight="500" class="ink">Ambient Wash</text>
+    <rect x="858" y="367" width="70" height="17" rx="8.5" fill="#a2601c"/>
+    <text x="893" y="379" font-size="9" font-weight="600" fill="#ffffff" text-anchor="middle">next press</text>
+  </g>
+  <text x="580" y="408" font-size="10" class="faint">in footswitch order · up to 8 rigs</text>
+
+  <!-- bank 2 -->
+  <text x="580" y="445" font-size="13.5" font-weight="700" class="ink">Bank 2</text>
+  <text x="940" y="445" font-size="10.5" text-anchor="end" class="muted">3 of 8</text>
+
+  <g>
+    <rect x="580" y="456" width="360" height="29" rx="7" fill="#ffffff" stroke="#e6ddcd"/>
+    <text x="592" y="475" font-size="9.5" class="faint">1</text>
+    <text x="610" y="475" font-size="13" font-weight="500" class="ink">Crunch Lead</text>
+
+    <rect x="580" y="491" width="360" height="29" rx="7" fill="#ffffff" stroke="#e6ddcd"/>
+    <text x="592" y="510" font-size="9.5" class="faint">2</text>
+    <text x="610" y="510" font-size="13" font-weight="500" class="ink">Clean</text>
+
+    <rect x="580" y="526" width="360" height="29" rx="7" fill="#ffffff" stroke="#e6ddcd"/>
+    <text x="592" y="545" font-size="9.5" class="faint">3</text>
+    <text x="610" y="545" font-size="13" font-weight="500" class="ink">Practice</text>
+  </g>
+
+  <rect x="580" y="572" width="360" height="118" rx="8" fill="#ffffff" stroke="#e6ddcd"/>
+  <text x="596" y="592" font-size="9.5" font-weight="700" letter-spacing="1" class="faint">STATE/BANK.JSON</text>
+  <text x="596" y="613" font-size="10" class="muted"><tspan class="mono" font-size="9.5">{banks, bank, rig}</tspan><tspan> — pages, current, slot</tspan></text>
+  <text x="596" y="631" font-size="10" class="muted">A slot holds a name; nothing is copied.</text>
+  <text x="596" y="649" font-size="10" class="muted">Clean sits on two pages; Practice on none.</text>
+  <text x="596" y="667" font-size="10" class="muted">No bank file? The library, 8 rigs a bank.</text>
+
+  <!-- ===================== C: what is playing ===================== -->
+  <text x="1030" y="216" font-size="11.5" class="muted">The document is the rig; nothing here is a copy.</text>
+
+  <rect x="1030" y="228" width="342" height="102" rx="10" fill="#ffffff" stroke="#2b5c8c" stroke-width="1.8"/>
+  <text x="1048" y="259" font-size="19" font-weight="700" class="ink">Lead</text>
+  <text x="1048" y="276" font-size="10.5" class="muted">the running document</text>
+  <text x="1048" y="298" font-size="9.5" class="mono faint">name · generation · seq</text>
+  <text x="1048" y="316" font-size="10" class="muted"><tspan class="mono" font-size="9.5">rigs/lead.json</tspan><tspan> — autosaved</tspan></text>
+
+  <rect x="1030" y="342" width="342" height="90" rx="10" fill="#ffffff" stroke="#e6e1d6"/>
+  <text x="1048" y="363" font-size="12" font-weight="600" class="ink">Performance overlay</text>
+  <text x="1048" y="382" font-size="10" class="muted">Values a footswitch or MIDI change while a rig plays.</text>
+  <text x="1048" y="399" font-size="10" class="muted">Shown by every view, never saved; reload restores them.</text>
+  <text x="1048" y="416" font-size="10" class="muted">A knob moved in ljoss, by contrast, is an edit — saved.</text>
+
+  <rect x="1030" y="456" width="342" height="100" rx="10" fill="#ffffff" stroke="#a2601c" stroke-width="1.5"/>
+  <text x="1048" y="483" font-size="16" font-weight="650" class="ink">Ambient Wash</text>
+  <text x="1048" y="500" font-size="10.5" class="muted">the neighbour — held warm</text>
+  <text x="1048" y="520" font-size="10" class="muted">Compiled and rendering beside the rig you hear,</text>
+  <text x="1048" y="536" font-size="10" class="muted">so a press is a handover, not a load (D10).</text>
+
+  <rect x="1030" y="572" width="342" height="118" rx="8" fill="#ffffff" stroke="#e6e1d6"/>
+  <text x="1048" y="592" font-size="9.5" font-weight="700" letter-spacing="1" class="faint">RULES THE PEDAL KEEPS</text>
+  <text x="1048" y="613" font-size="10" class="muted">A rig the engine says is over is never loaded;</text>
+  <text x="1048" y="630" font-size="10" class="muted">stepping walks past it; a dead bank does nothing.</text>
+  <text x="1048" y="648" font-size="10" class="muted">Undo republishes the previous document.</text>
+  <text x="1048" y="665" font-size="10" class="muted">One gesture is one undo step — the editor’s tag.</text>
+  <text x="1048" y="682" font-size="10" class="muted">Edits autosave 1 s after settling.</text>
+
+  <!-- ===================== the two flow edges ===================== -->
+  <path d="M 944 340.5 C 980 340.5 990 285 1022 285" stroke="#2b5c8c" stroke-width="1.8" fill="none"/>
+  <polygon points="1026,285 1017,280.5 1017,289.5" fill="#2b5c8c"/>
+
+  <path d="M 944 375.5 C 986 375.5 986 500 1022 500" stroke="#a2601c" stroke-width="1.8" fill="none"/>
+  <polygon points="1026,500 1017,495.5 1017,504.5" fill="#a2601c"/>
+
+  <!-- ===================== footer: who moves it, and the bounds ===================== -->
+  <line x1="48" y1="726" x2="1392" y2="726" class="rule"/>
+
+  <text x="48" y="752" font-size="10" font-weight="700" letter-spacing="1.2" class="faint">WHO MOVES IT</text>
+  <text x="48" y="775" font-size="10" class="muted">Footswitches send CC 80/81 → rig_down/rig_up: one press is one slot, wrapping in the current bank.</text>
+  <text x="48" y="793" font-size="10" class="muted">MIDI: a PC names a rig, and the window moves to the page that holds it. A mapped CC can select a bank.</text>
+  <text x="48" y="811" font-size="10" class="muted">ljoss and rigpa send commands to pedald — play, reorder the banks, undo — and edits to namchaind.</text>
+  <text x="48" y="829" font-size="10" class="muted">pedald follows the engine, so an edit is autosaved and undoable whoever made it.</text>
+
+  <text x="740" y="752" font-size="10" font-weight="700" letter-spacing="1.2" class="faint">BOUNDS</text>
+  <text x="740" y="775" font-size="10" class="muted">At most 8 rigs in a bank, and never none. Any number of banks (MIDI addresses 128).</text>
+  <text x="740" y="793" font-size="10" class="muted">A new rig goes after the running one, else at the end of the last bank.</text>
+  <text x="740" y="811" font-size="10" class="muted">A rig in no bank plays when named; no press reaches it.</text>
+  <text x="740" y="829" font-size="10" class="muted">Renaming or deleting a rig follows it into every bank.</text>
+
+  <!-- ===================== legend ===================== -->
+  <path d="M 98 880 L 56 880" stroke="#8a8f97" stroke-width="1.3" stroke-dasharray="4 3" fill="none"/>
+  <polygon points="52,876 52,884 43,880" fill="#8a8f97"/>
+  <text x="108" y="884" font-size="10" class="muted">a name, never a copy</text>
+
+  <path d="M 300 880 L 342 880" stroke="#2b5c8c" stroke-width="1.8" fill="none"/>
+  <polygon points="346,880 337,875.5 337,884.5" fill="#2b5c8c"/>
+  <text x="356" y="884" font-size="10" class="muted">loads it, or holds it warm</text>
+
+  <text x="1392" y="884" font-size="9.5" text-anchor="end" class="faint">D17 — the pedal owns rigs, banks, undo and files · docs/pedal-service.md</text>
+</svg>

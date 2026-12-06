@@ -1,0 +1,239 @@
+{
+  "id": "momentary-dry-rejects-previous-session-release",
+  "title": "A late release cannot end a new dry hold",
+  "goal": "Show the held output route across a preset switch and after an input reconnect.",
+  "endTick": 6,
+  "leaseEnd": 5,
+  "events": [
+    "pressOutputHold",
+    "adoptOutputHold",
+    "expireOutputHold",
+    "switchRig",
+    "resetHoldInput",
+    "staleOutputRelease",
+    "releaseOutputHold",
+    "renderOutput",
+    "tick",
+    "observe",
+    "observeLocal"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing and one processed block is queued.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false,
+        "localDry": false,
+        "observedDry": false,
+        "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean",
+        "inputSession": 1,
+        "outputHold": "idle",
+        "staleRelease": false
+      }
+    },
+    {
+      "event": "pressOutputHold",
+      "actor": "MIDI",
+      "note": "The first switch press asks for dry output for the life of the hold.",
+      "state": {
+        "outputHold": "pending"
+      }
+    },
+    {
+      "event": "adoptOutputHold",
+      "actor": "namchaind",
+      "note": "The renderer adopts the temporary route.",
+      "state": {
+        "outputHold": "held",
+        "dry": true
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "Audio",
+      "note": "The first dry block queues behind the processed block.",
+      "state": {
+        "queued": [
+          4,
+          9
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The previous processed block plays first.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          9
+        ]
+      }
+    },
+    {
+      "event": "switchRig",
+      "actor": "Footswitch",
+      "note": "Lead is selected while the output stays dry.",
+      "state": {
+        "load": 2,
+        "rig": "Lead",
+        "applied": 8,
+        "working": 8,
+        "saved": 8
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "The app confirms both Lead and the dry route.",
+      "state": {
+        "observed": 8,
+        "observedRig": "Lead",
+        "observedDry": true
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel shows Lead and the confirmed dry hold.",
+      "state": {
+        "observedLocal": 8,
+        "localRig": "Lead",
+        "localDry": true
+      }
+    },
+    {
+      "event": "resetHoldInput",
+      "actor": "pedald",
+      "note": "Re-handshake ends the first hold. Its queued dry audio still plays.",
+      "state": {
+        "inputSession": 2,
+        "outputHold": "idle",
+        "dry": false
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The queued dry block reaches the output.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 9
+      }
+    },
+    {
+      "event": "pressOutputHold",
+      "actor": "MIDI",
+      "note": "A new press arrives in the new session.",
+      "state": {
+        "outputHold": "pending"
+      }
+    },
+    {
+      "event": "adoptOutputHold",
+      "actor": "namchaind",
+      "note": "The new hold is adopted independently.",
+      "state": {
+        "outputHold": "held",
+        "dry": true
+      }
+    },
+    {
+      "event": "staleOutputRelease",
+      "actor": "pedald",
+      "note": "A release from the earlier handshake arrives. The current hold stays dry.",
+      "state": {
+        "staleRelease": true
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "Audio",
+      "note": "A new dry block is ready to play.",
+      "state": {
+        "queued": [
+          9
+        ]
+      }
+    },
+    {
+      "event": "releaseOutputHold",
+      "actor": "MIDI",
+      "note": "The matching release ends the current hold.",
+      "state": {
+        "outputHold": "idle",
+        "dry": false
+      }
+    },
+    {
+      "event": "renderOutput",
+      "actor": "Audio",
+      "note": "Lead is now rendered behind the last queued dry audio.",
+      "state": {
+        "queued": [
+          9,
+          8
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The last dry block plays.",
+      "state": {
+        "tick": 3,
+        "queued": [
+          8
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "Lead reaches the jack.",
+      "state": {
+        "tick": 4,
+        "queued": [],
+        "audible": 8
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "The app confirms rig output on Lead.",
+      "state": {
+        "observedDry": false
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "The panel clears the held indicator.",
+      "state": {
+        "localDry": false
+      }
+    }
+  ]
+}

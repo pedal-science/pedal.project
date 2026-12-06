@@ -37,17 +37,20 @@ if (( named )); then
 fi
 
 status=0
+"$REPO/scripts/check-live-scenarios" || status=1
 python3 -m unittest discover -s "$HERE/tests" -t "$HERE/tests" "$@" || status=1
 
 echo "test-pedald: scripts/tests" >&2
 python3 -m unittest discover -s "$REPO/scripts/tests" -t "$REPO/scripts/tests" \
   ${flags[@]+"${flags[@]}"} || status=1
 
-BROWSER="$HERE/tests/browser/test_benchtest_browser.py"
 if command -v uv >/dev/null 2>&1; then
   echo "test-pedald: the benchtest browser test (Chromium through uv run --with playwright)" >&2
   if uv run --quiet --no-project --with playwright playwright install chromium; then
-    uv run --quiet --no-project --with playwright python "$BROWSER" ${flags[@]+"${flags[@]}"} || status=1
+    for browser_test in test_benchtest_browser.py test_live_scenarios_browser.py; do
+      uv run --quiet --no-project --with playwright python "$HERE/tests/browser/$browser_test" \
+        ${flags[@]+"${flags[@]}"} || status=1
+    done
   else
     echo "test-pedald: could not install Playwright's Chromium, so the browser test did not run" >&2
     status=1

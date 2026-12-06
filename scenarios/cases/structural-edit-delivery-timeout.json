@@ -1,0 +1,45 @@
+{
+  "id": "structural-edit-delivery-timeout",
+  "title": "The graph edit arrives late",
+  "goal": "Keep playing the confirmed graph when a connection delivers an old graph edit.",
+  "endTick": 4,
+  "leaseEnd": 2,
+  "events": [
+    "send", "admit", "finishCompile", "stageDocument", "rejectLateDocument",
+    "adopt", "expire", "tick", "observe", "observeLocal"
+  ],
+  "steps": [
+    {
+      "event": "init", "actor": "Player",
+      "note": "Clean starts with the confirmed graph and an empty undo history.",
+      "state": {
+        "tick": 0, "queued": [4], "audible": 4, "applied": 4, "working": 4,
+        "saved": 4, "storage": "idle", "savedUndo": 0, "checkpoint": 0,
+        "dry": false, "localDry": false, "observedDry": false, "effectBypass": false,
+        "observed": 4, "observedLocal": 4, "link": "live", "request": "idle",
+        "physical": "idle", "load": 1, "rig": "Clean", "observedRig": "Clean",
+        "localRig": "Clean", "preparation": "idle"
+      }
+    },
+    {
+      "event": "send", "actor": "ljoss",
+      "note": "The player asks ljoss to add a block. It shows a pending edit. The outgoing request stalls.",
+      "state": {"request": "sent"}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "The existing graph keeps playing while delivery is stalled. No preparation has started.",
+      "state": {"tick": 1, "queued": []}
+    },
+    {
+      "event": "tick", "actor": "Audio",
+      "note": "The request's original permit expires. ljoss pauses writes while its feedback is stale.",
+      "state": {"tick": 2, "link": "paused"}
+    },
+    {
+      "event": "expire", "actor": "namchaind",
+      "note": "The request arrives. The engine refuses it before preparation. The graph, output and undo history stay as they were.",
+      "state": {"request": "expired"}
+    }
+  ]
+}

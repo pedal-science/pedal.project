@@ -1,0 +1,91 @@
+{
+  "job": {
+    "id": "cd0cc3-1",
+    "kind": "capture",
+    "params": {
+      "seconds": 20,
+      "skip_seconds": 2,
+      "channel": 0,
+      "note": "Left output noise: The noise at the left output, with the engine muted"
+    }
+  },
+  "result": {
+    "file": "bench-results/benchtest/2026-10-12/173903-capture-left-output-noise-the-noise-at-the-left.wav",
+    "channel": 0,
+    "skip_seconds": 2.0,
+    "sample_rate": 48000,
+    "samples": 864000,
+    "seconds": 18.0,
+    "bin_hz": 0.7324,
+    "full_scale_v": 1.0,
+    "dc_offset": 1.9608824341385453e-09,
+    "dc_offset_uv": 0.0,
+    "rms_dbfs": -98.29,
+    "rms_uv": 12.17,
+    "rms_dbfs_a": -98.67,
+    "rms_a_uv": 11.66,
+    "peak_dbfs": -85.6,
+    "lines_low": [
+      {
+        "hz": 90.09,
+        "dbfs": -132.72
+      },
+      {
+        "hz": 180.18,
+        "dbfs": -133.31
+      },
+      {
+        "hz": 749.27,
+        "dbfs": -115.99
+      },
+      {
+        "hz": 750.0,
+        "dbfs": -110.95
+      },
+      {
+        "hz": 750.73,
+        "dbfs": -117.99
+      }
+    ],
+    "lines_high": [
+      {
+        "hz": 1499.27,
+        "dbfs": -113.43
+      },
+      {
+        "hz": 1500.0,
+        "dbfs": -109.39
+      },
+      {
+        "hz": 2249.27,
+        "dbfs": -112.17
+      },
+      {
+        "hz": 2250.0,
+        "dbfs": -109.06
+      },
+      {
+        "hz": 9999.02,
+        "dbfs": -113.13
+      }
+    ],
+    "mains": [
+      {
+        "nominal_hz": 50.0,
+        "hz": 49.8,
+        "dbfs": -134.41
+      },
+      {
+        "nominal_hz": 100.0,
+        "hz": 100.34,
+        "dbfs": -142.31
+      },
+      {
+        "nominal_hz": 150.0,
+        "hz": 150.15,
+        "dbfs": -151.16
+      }
+    ],
+    "device": "SSL 2+ Mk II"
+  }
+}

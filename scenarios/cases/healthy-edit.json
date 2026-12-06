@@ -1,0 +1,123 @@
+{
+  "id": "healthy-edit",
+  "title": "A healthy gain edit",
+  "goal": "Hear an edit promptly and confirm exactly when it saves.",
+  "endTick": 6,
+  "leaseEnd": 3,
+  "events": [
+    "send",
+    "admit",
+    "adopt",
+    "observe",
+    "tick",
+    "save",
+    "expire",
+    "observeLocal"
+  ],
+  "steps": [
+    {
+      "event": "init",
+      "actor": "Player",
+      "note": "Clean is playing at gain 4. The renderer has already queued a block.",
+      "state": {
+        "tick": 0,
+        "queued": [
+          4
+        ],
+        "audible": 4,
+        "applied": 4,
+        "working": 4,
+        "saved": 4,
+        "storage": "idle",
+        "savedUndo": 0,
+        "checkpoint": 0,
+        "dry": false, "localDry": false, "observedDry": false, "effectBypass": false,
+        "observed": 4,
+        "link": "live",
+        "request": "idle",
+        "physical": "idle",
+        "observedLocal": 4,
+        "load": 1,
+        "rig": "Clean",
+        "observedRig": "Clean",
+        "localRig": "Clean"
+      }
+    },
+    {
+      "event": "send",
+      "actor": "ljoss",
+      "note": "The player asks for gain 6 with a current permit. Gain 4 is still confirmed.",
+      "state": {
+        "request": "sent"
+      }
+    },
+    {
+      "event": "admit",
+      "actor": "namchaind",
+      "note": "The pedal admits the edit. The renderer still owns the next boundary.",
+      "state": {
+        "request": "admitted"
+      }
+    },
+    {
+      "event": "adopt",
+      "actor": "namchaind",
+      "note": "The renderer adopts gain 6 and queues the first affected block.",
+      "state": {
+        "request": "applied",
+        "working": 6,
+        "applied": 6,
+        "queued": [
+          4,
+          6
+        ]
+      }
+    },
+    {
+      "event": "observeLocal",
+      "actor": "rigpa",
+      "note": "rigpa receives the applied gain over the local connection.",
+      "state": {
+        "observedLocal": 6
+      }
+    },
+    {
+      "event": "observe",
+      "actor": "ljoss",
+      "note": "ljoss confirms gain 6 from the pedal. The output still plays gain 4.",
+      "state": {
+        "observed": 6
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The old block reaches the output first.",
+      "state": {
+        "tick": 1,
+        "queued": [
+          6
+        ]
+      }
+    },
+    {
+      "event": "tick",
+      "actor": "Audio",
+      "note": "The first gain-6 block reaches the output.",
+      "state": {
+        "tick": 2,
+        "queued": [],
+        "audible": 6
+      }
+    },
+    {
+      "event": "save",
+      "actor": "pedald",
+      "note": "The gain-6 preset is now durable.",
+      "state": {
+        "saved": 6,
+        "savedUndo": 1
+      }
+    }
+  ]
+}
