@@ -324,8 +324,8 @@ Keeping the host keys means a reflashed vip is the same machine to `ssh`, with n
 warning. `authorized_keys` comes from `devices/vip/authorized_keys` and is installed verbatim in
 both roots: who may log in is a recorded input, not whatever an SSH agent happens to hold. A host
 without that file falls back to `ssh-add -L` with a warning. Its keys are the Core hosts' keys,
-one per machine that manages them: `~/.ssh/core_ed25519` on the Mac (`core`, named to `vip` and
-`piv`) and on piv (`core@piv`, named to `vip`, since piv builds cards too), each named by
+one per machine that manages them: `~/.ssh/core_ed25519` on the Mac (`core-1password`, kept in
+1Password, which replaced the first `core` key, named to `vip` and `piv`) and on piv (`core@piv`, named to `vip`, since piv builds cards too), each named by
 `~/.ssh/config` (`IdentitiesOnly` and `IdentityAgent none`, so no agent and no prompt); each is
 deliberately not the key for anything else. `devices/vip/check` compares the file with the host's. The build stops early if the token
 can't read `fx`, before any time is spent.
