@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# devices/<host>/make-card — build a Pi host's card image on the Mac and write it to a blank card.
+# devices/<host>/make-card — build a Pi host's card image and write it to a blank card, on the Mac
+# (colima) or on an aarch64 Linux host with docker (piv).
 #
 #   devices/vip/make-card [--image-only] [--disk /dev/diskN] [--dev]
 #   devices/vip/make-card --remote [--dev]           build, then put the pedal root on the running vip
@@ -7,20 +8,24 @@
 #   devices/vip/make-card --remote --previous --image DIR   back to the root before the last one sent
 #   devices/vip/make-card --lock          pin image.lock to the four repos' HEADs
 #
-# docs/vip-image.md is the design. Everything is built in colima's aarch64 container
-# (devices/common/image): namchain and rigpa from their commits, tested; the pedal root and the rescue root
-# from the Ubuntu snapshot; the boot partitions by rtpi's vip-boot; one GPT image. The inputs are
-# exported with `git archive` at the commits in devices/<host>/image.lock, never taken from a
-# working tree: --dev takes the working trees instead, uncommitted changes and all, and marks the
-# image -dirty.
+# docs/vip-image.md is the design. Everything is built in an aarch64 container
+# (devices/common/image: colima's on the Mac, docker's own on Linux): namchain and rigpa from their
+# commits, tested; the pedal root and the rescue root from the Ubuntu snapshot; the boot partitions
+# by rtpi's vip-boot; one GPT image. The inputs are exported with `git archive` at the commits in
+# devices/<host>/image.lock, never taken from a working tree: --dev takes the working trees instead,
+# uncommitted changes and all, and marks the image -dirty.
 #
-# Secrets come from 1Password (image.env names the vault and items), read with the service
-# account's token from the login keychain, and go to the container on stdin: never a file on the
-# Mac, never shown. The first build makes the host's SSH key item.
+# Secrets come from 1Password (image.env names the vault and items) and go to the container on
+# stdin: never a file in the build, never shown. 1Password is reached through a session or token
+# already in the environment (`eval $(op signin)` in the shell that runs this), else the service
+# account's token: the login keychain on the Mac, a mode-600 file on Linux
+# (~/.config/pedal/op-service-account-token, or $OP_TOKEN_FILE). The first build makes the host's
+# SSH key item.
 #
 # Output: build/<host>/<stamp>/ (gitignored): the image, its manifest, the package lists and the
 # file trees. The manifest is also copied to devices/<host>/images/<stamp>.manifest, to commit.
-# Then, unless --image-only, devices/common/write-card writes the card (it asks first).
+# Then, unless --image-only, devices/common/write-card writes the card (it asks first): a reader on
+# the Mac, or the SD slot or a USB reader on Linux.
 #
 # --remote writes no card: it puts the new pedal root on vip through its rescue root, tries it as
 # a candidate, and makes it the default only once it runs (devices/common/image/remote, step 7 of
@@ -86,16 +91,33 @@ if (( DO_LOCK )); then
 fi
 
 # ------------------------------------------------------------------ checks, before any time is spent
-docker info >/dev/null 2>&1 || die "no docker: start colima (colima start --arch aarch64 --vm-type vz)"
+OS=$(uname -s)
+if [[ $OS == Darwin ]]; then
+  docker info >/dev/null 2>&1 || die "no docker: start colima (colima start --arch aarch64 --vm-type vz)"
+else
+  docker info >/dev/null 2>&1 || die "no docker: install it, start it, and put $(id -un) in the docker group"
+fi
 [[ $(docker info --format '{{.Architecture}}') == aarch64 ]] || die "the docker host is not aarch64"
-# A build writes about 10 GB inside colima, whose disk file on the Mac only shrinks when the VM
-# trims it; the first builds filled the Mac's disk (2026-09-30).
-free_gb=$(df -g "$REPO" | awk 'NR==2 {print $4}')
-(( free_gb >= 15 )) || die "only $free_gb GB free on the Mac: a build needs 15 (colima's disk grows while it runs)"
+# A build writes about 10 GB: inside colima on the Mac, whose disk file only shrinks when the VM
+# trims it (the first builds filled the Mac's disk, 2026-09-30), or under /var/lib/docker on Linux.
+free_gb=$(df -Pk "$REPO" | awk 'NR==2 {print int($4 / 1048576)}')
+(( free_gb >= 15 )) || die "only $free_gb GB free here: a build needs 15"
 command -v op >/dev/null || die "no op (1Password CLI)"
-OP_SERVICE_ACCOUNT_TOKEN=$(security find-generic-password -l "$OP_KEYCHAIN_LABEL" -w 2>/dev/null) \
-  || die "no keychain item '$OP_KEYCHAIN_LABEL' with the 1Password service account token"
-export OP_SERVICE_ACCOUNT_TOKEN
+# 1Password: a session or token already in the environment wins; else the service account's token,
+# from the Mac's login keychain or, on Linux, a file only this user can read.
+if [[ -n ${OP_SERVICE_ACCOUNT_TOKEN:-} ]] || op whoami >/dev/null 2>&1; then
+  log "1Password: the session or token in this environment"
+elif [[ $OS == Darwin ]]; then
+  OP_SERVICE_ACCOUNT_TOKEN=$(security find-generic-password -l "$OP_KEYCHAIN_LABEL" -w 2>/dev/null) \
+    || die "no keychain item '$OP_KEYCHAIN_LABEL' with the 1Password service account token"
+  export OP_SERVICE_ACCOUNT_TOKEN
+else
+  TOKEN_FILE=${OP_TOKEN_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/pedal/op-service-account-token}
+  [[ -f $TOKEN_FILE ]] || die "no 1Password: run 'eval \$(op signin)' in this shell, or put the service account token in $TOKEN_FILE (mode 600)"
+  [[ $(stat -c %a "$TOKEN_FILE") == 600 && -O $TOKEN_FILE ]] || die "$TOKEN_FILE must be yours and mode 600"
+  OP_SERVICE_ACCOUNT_TOKEN=$(< "$TOKEN_FILE")
+  export OP_SERVICE_ACCOUNT_TOKEN
+fi
 op vault get "$OP_VAULT" >/dev/null 2>&1 || die "the service account can't read vault $OP_VAULT"
 for item in "$WIFI_ITEM" "$TOKEN_ITEM"; do
   op item get "$item" --vault "$OP_VAULT" >/dev/null 2>&1 || die "no item '$item' in vault $OP_VAULT"
@@ -208,7 +230,12 @@ printf '%s\n' "$AUTH_KEYS" > "$IN/authorized_keys"
 # ------------------------------------------------------------------ build
 log "container (snapshot ${PIN[snapshot]})"
 TAG=pedal-build:${PIN[snapshot]}
-docker build -q -t "$TAG" --build-arg SNAPSHOT="${PIN[snapshot]}" "$IN/pedal/devices/common/image" >/dev/null
+# The Dockerfile says FROM ubuntu:26.04, a tag that moves: a base newer than the snapshot carries
+# packages the snapshot can't satisfy (perl-base, first seen on piv 2026-12-06). image.env pins the
+# base by digest, and BuildKit substitutes it for this build alone, without retagging anything.
+BASE=()
+[[ -n ${BASE_IMAGE:-} ]] && BASE=(--build-context "ubuntu:26.04=docker-image://$BASE_IMAGE")
+docker build -q "${BASE[@]}" -t "$TAG" --build-arg SNAPSHOT="${PIN[snapshot]}" "$IN/pedal/devices/common/image" >/dev/null
 
 secrets() {
   op read "op://$OP_VAULT/$WIFI_ITEM/network name"
@@ -229,7 +256,7 @@ cp "$IN/rtpi/devices/$HOST/usr/local/sbin/vip-boot" "$IN/rtpi/devices/$HOST/usr/
    "$IN/rtpi/devices/$HOST/device.env" "$OUT/rescue-tools/"
 rm -rf "$IN"
 # Give the build's space inside colima back to the Mac.
-colima ssh -- sudo fstrim -a >/dev/null 2>&1 || true
+if [[ $OS == Darwin ]]; then colima ssh -- sudo fstrim -a >/dev/null 2>&1 || true; fi
 
 mkdir -p "$HERE/images"
 cp "$OUT/manifest" "$HERE/images/$STAMP.manifest"

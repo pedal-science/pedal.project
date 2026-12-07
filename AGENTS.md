@@ -85,7 +85,7 @@ Full hardware context, schematic findings and reasoning: [docs/hardware-handoff.
   `/var/lib/pedal/cost-fragments/`. Merging is by hand, with `devices/common/cost-merge`
   (docs/managing-processing-power-and-optimising-for-fast-switching.md).
 - `devices/vip/make-card [--image-only] [--disk /dev/diskN] [--dev]` (links to
-  `devices/common/make-card`): build vip's whole card in colima from the commits in
+  `devices/common/make-card`): build vip's whole card in colima on the Mac, or in docker on piv, from the commits in
   `devices/vip/image.lock` (namchain built and tested there, both roots, the boot partitions),
   secrets from 1Password vault `fx`, then write a card. `--lock` pins the lock to HEADs; `--dev`
   builds the working trees and marks the image `-dirty`. `docs/vip-image.md` is the design.

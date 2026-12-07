@@ -15,7 +15,7 @@ configuration") as proposed below, under [Who owns what](#who-owns-what).
 ## The goal
 
 ```
-devices/vip/make-card            # on the Mac, with a blank card in the reader
+devices/vip/make-card            # on the Mac or piv, with a blank card in the reader or the slot
 ```
 
 Then put the card in vip, power it on, and `ssh vip` works about a minute later. `devices/vip/check`
@@ -251,8 +251,18 @@ rescue path if its WiFi configuration is ever what broke.
 
 ## The build
 
-Everything runs in colima on the Mac. The M2 is arm64, so the container runs aarch64 Ubuntu
-natively, with no qemu and no emulation. Nothing needs loop devices or a `--privileged` container;
+Everything runs in an aarch64 container: colima's on the Mac, or docker's own on piv (from
+2026-12-06; any aarch64 Linux host with docker will do). Both are arm64, so the container runs
+aarch64 Ubuntu natively, with no qemu and no emulation. Its base is pinned by digest in
+`devices/vip/image.env` (`BASE_IMAGE`, the last `ubuntu:26.04` before the snapshot), because the
+Dockerfile's `FROM ubuntu:26.04` moves: a newer base carries packages the older snapshot can't
+satisfy, which is how the first build on piv failed. On Linux, `write-card` takes a whole disk on
+the SD slot, on USB, or marked removable, never one holding `/`, `/boot` or swap, and drops the page
+cache before it reads the card back.
+
+The kernel artefacts in `rtpi/build/vip/` are in no archive yet (operations plan, "The store"), so a
+machine that didn't build them needs them copied from one that did; `make-card` checks every hash
+before the build starts. Nothing needs loop devices or a `--privileged` container;
 the one privilege is `CAP_SYS_ADMIN`, for mmdebstrap to mount `/proc` in the root it builds
 (the spike, `devices/vip/spike/build`, does exactly this):
 
@@ -299,6 +309,9 @@ root. They never pass through a file on the Mac.
 Its token is in the Mac's login keychain, item label `fx` (service
 `1password-fx-vault-service-account`); `make-card` passes it to `op` as
 `OP_SERVICE_ACCOUNT_TOKEN`, in memory, so the build needs neither the desktop app nor a sign-in.
+A session or token already in the environment comes first, which is how piv builds: `eval $(op
+signin)` in the shell that runs `make-card`. On Linux it can instead read the service account's
+token from `~/.config/pedal/op-service-account-token` (yours, mode 600; `$OP_TOKEN_FILE` to move it).
 The account sees only `fx`. The items:
 
 | 1Password item in `fx` | Fields | Goes to |
