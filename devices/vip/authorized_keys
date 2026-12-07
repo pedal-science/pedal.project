@@ -3,7 +3,9 @@
 # FORMAT, sshd(8)). make-card reads it as the record, so a rebuild can't pick up whatever an SSH
 # agent happens to hold (docs/vip-image.md, "The build"). One key per line.
 
-# The Core hosts' key: one key, on the Mac at ~/.ssh/core_ed25519, named to the Core hosts by
-# ~/.ssh/config with IdentitiesOnly and IdentityAgent none. It is deliberately not the key for
-# anything else, so this file is the whole of what a rebuild can add.
+# The Core hosts' keys: one per machine that manages them, each at ~/.ssh/core_ed25519 there,
+# named to the Core hosts by ~/.ssh/config with IdentitiesOnly and IdentityAgent none. Each is
+# deliberately not the key for anything else, so this file is the whole of what a rebuild can add.
+# The first is the Mac's ('core'); core@piv is piv's, which builds cards since 2026-12-07.
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBJoTGPu5SUX/AxDHJuaugFBBermf80/BMelflFYMt1f core
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFBlVELfV70fPyuaiaQRSPyh3+PUJFbU/BpIbqke7z9d core@piv

@@ -323,10 +323,11 @@ The account sees only `fx`. The items:
 Keeping the host keys means a reflashed vip is the same machine to `ssh`, with no `known_hosts`
 warning. `authorized_keys` comes from `devices/vip/authorized_keys` and is installed verbatim in
 both roots: who may log in is a recorded input, not whatever an SSH agent happens to hold. A host
-without that file falls back to `ssh-add -L` with a warning. Its one key is the Core hosts' key,
-`~/.ssh/core_ed25519` on the Mac, named to `vip` and `piv` by `~/.ssh/config` (`IdentitiesOnly`
-and `IdentityAgent none`, so no agent and no prompt); it is deliberately not the key for anything
-else. `devices/vip/check` compares the file with the host's. The build stops early if the token
+without that file falls back to `ssh-add -L` with a warning. Its keys are the Core hosts' keys,
+one per machine that manages them: `~/.ssh/core_ed25519` on the Mac (`core`, named to `vip` and
+`piv`) and on piv (`core@piv`, named to `vip`, since piv builds cards too), each named by
+`~/.ssh/config` (`IdentitiesOnly` and `IdentityAgent none`, so no agent and no prompt); each is
+deliberately not the key for anything else. `devices/vip/check` compares the file with the host's. The build stops early if the token
 can't read `fx`, before any time is spent.
 
 Reusing piv's token needs one step in 4: copy it from piv into 1Password, piped straight from
