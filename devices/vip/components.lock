@@ -5,4 +5,4 @@ board=Raspberry Pi 5 Model B Rev 1.1
 kernel=7.0.0-1017-raspi-realtime-numaemu3-dmaidle1-qled2-trimmed
 namchain=d1aa45cef850777d14d3f5ec9326f5c638446a2b
 rigpa=f72095e
-devices=654c3ec
+devices=9d3969b
