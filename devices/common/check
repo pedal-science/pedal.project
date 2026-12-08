@@ -107,13 +107,14 @@ if [[ -f $lock ]]; then
   live_cfg=$(dev "sudo -n vcgencmd bootloader_config" 2>/dev/null || true)
   cfg_bad=""
   for pair in "BOOT_UART:$EEPROM_CONFIG_BOOT_UART" "BOOT_ORDER:$EEPROM_CONFIG_BOOT_ORDER" \
-              "NET_INSTALL_AT_POWER_ON:$EEPROM_CONFIG_NET_INSTALL_AT_POWER_ON"; do
+              "NET_INSTALL_AT_POWER_ON:$EEPROM_CONFIG_NET_INSTALL_AT_POWER_ON" \
+              "NET_INSTALL_ENABLED:${EEPROM_CONFIG_NET_INSTALL_ENABLED:-1}"; do
     k=${pair%%:*}; want=${pair#*:}
     got=$(awk -F= -v k="$k" '$1 == k { print $2 }' <<< "$live_cfg")
     [[ $got == "$want" ]] || cfg_bad+=" $k=$got(want $want)"
   done
   if [[ -z $cfg_bad ]]; then
-    printf '  ok    %s\n' "config $EEPROM_CONFIG_BOOT_UART/$EEPROM_CONFIG_BOOT_ORDER/$EEPROM_CONFIG_NET_INSTALL_AT_POWER_ON"
+    printf '  ok    %s\n' "config $EEPROM_CONFIG_BOOT_UART/$EEPROM_CONFIG_BOOT_ORDER/$EEPROM_CONFIG_NET_INSTALL_AT_POWER_ON/${EEPROM_CONFIG_NET_INSTALL_ENABLED:-1}"
   else
     printf '  FAIL  %-50s%s\n' "config differs from eeprom.lock" "$cfg_bad"; bad=1
   fi

@@ -36,7 +36,10 @@ EEPROM_DATE="2026-09-25 15:59:09"
 EEPROM_MFG_VER=2
 EEPROM_CONFIG_BOOT_UART=1
 EEPROM_CONFIG_BOOT_ORDER=0xf461
-EEPROM_CONFIG_NET_INSTALL_AT_POWER_ON=1
+# The network-install check off (2026-11-15, the boot-time work): 4.8 s less cold boot, the boot
+# order kept (bench-results/2026-11-15-boot-eeprom-vip/).
+EEPROM_CONFIG_NET_INSTALL_AT_POWER_ON=0
+EEPROM_CONFIG_NET_INSTALL_ENABLED=0
 
 # Where the tree lives on the host. FIRMWARE_ROOT is this path, so rpi-eeprom-update reads
 # <dir>-2712/<release>/ and falls back to <dir>/<release> when that is absent. The two image files

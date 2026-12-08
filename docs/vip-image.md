@@ -229,12 +229,16 @@ which would apply a pending update at every boot, is masked in `devices/vip/root
   boot and `bootsel`, the slot markers and the guard counter are untouched. `clean` afterwards
   removes what the flash leaves behind (`recovery.000`, `pieeprom.upd`, `pieeprom.sig`), which
   nothing else would: the service that does it on Raspberry Pi OS is the masked one.
-- **The config is upstream's stock default, not bespoke**: `BOOT_UART=1` (the bootloader's own log
-  on the header UART the Pico's link shares, [2026-10-05-header-uart-disabled.md](../bench-results/2026-10-05-header-uart-disabled.md)),
-  `BOOT_ORDER=0xf461` (the SD card first) and `NET_INSTALL_AT_POWER_ON=1`, which spends about a
-  second of cold boot in keyboard and network-install probing the pedal does not need. Changing
-  that last one is `rpi-eeprom-config --apply` — a configuration write, a different act from an
-  image update, and still an EEPROM write.
+- **The config is upstream's stock default with the network-install check off**: `BOOT_UART=1` (the
+  bootloader's own log on the header UART the Pico's link shares,
+  [2026-10-05-header-uart-disabled.md](../bench-results/2026-10-05-header-uart-disabled.md)),
+  `BOOT_ORDER=0xf461` (the SD card first, USB and NVMe after it), and `NET_INSTALL_AT_POWER_ON=0`
+  with `NET_INSTALL_ENABLED=0`, set on 2026-11-15 by the boot-time work: the keyboard and
+  network-install probing it skips cost 4.8 s of cold boot (`Starting OS` 12.98 s → 8.05 s,
+  [2026-11-15-boot-eeprom-vip](../bench-results/2026-11-15-boot-eeprom-vip/)). The price is that a
+  bad card is recovered by reflashing it, not over the network. That change was
+  `rpi-eeprom-config --apply` — a configuration write, a different act from an image update, and
+  still an EEPROM write — and `eeprom.lock` records the result, which `devices/vip/check` compares.
 
 **Console.** Unlike the Pi 500, the Pi 5 has a 3-pin UART debug header. The Debug Probe plugs
 straight into it, the kernel console goes there (`ttyAMA10`), and `BOOT_UART=1` in the EEPROM
