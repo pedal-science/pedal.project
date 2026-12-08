@@ -1,169 +1,169 @@
 {
- "bar": "p99 under the deadline, overruns recorded, paced offline; the live soak confirms zero xruns. engine_commit moved from 87f3cb9 to a0a9cf0 on 2026-10-09 without re-measuring: P6 (the warm set) adds a thread and a document, not work on the audible path, and the render output is unchanged -- namchain's golden tests, recorded before it, still pass. See bench-results/2026-10-09-core-rules-vip/README.md section 6.; engine_commit moved from a0a9cf0 to df75c18 on 2026-10-09 without re-measuring: the commits in between are namchainctl's `cost` command and four fixes to namchain-warm-bench's switch arm -- a tool, a client and a bench, nothing on the audible path -- and the golden tests pass on the commit the device runs. See bench-results/2026-10-09-warm-bench-switch/README.md; engine_commit moved from df75c18 to 9f3cbb8 on 2026-10-09 without re-measuring: the change is the coexistence charge in admission and trimming, not in the rows -- the same code measures a unit either way, and the golden tests pass. See bench-results/2026-10-09-housekeeping-vip/README.md; engine_commit moved from 9f3cbb8 to 1b77d02 on 2026-10-09 without re-measuring: the commits between them price the warm set -- the coexistence charge and its failsafe -- and admission changes with them, not the rows, which the same code measures either way. The golden tests pass on the commit the device runs. See bench-results/2026-10-10-t11-fullload/README.md; engine_commit moved from 1b77d02 to ee4c53d on 2026-10-10 without re-measuring: the commit narrows the warm failsafe to a block over the deadline or a twentieth past 95%, which is admission policy and not a row -- the same code measures a unit either way, and the golden tests pass on the commit the device runs. See bench-results/2026-10-11-t11-warm/; engine_commit moved from ee4c53d to 894b67c on 2026-10-10 without re-measuring: the eight commits between them are P8 (lite_first's two-step publish, the compile moved off the control thread, the catch-up replay and its per-chain memory) and one test fix -- admission policy and where work runs, not a row. Nothing in them changes how a unit is rendered or how its cost is taken: the same code measures a unit either way, and the deploy ran the suite in the board's own container build (5/5 ctest, unit 372/372 green) before it installed. See bench-results/2026-10-10-t9-lite-first/",
- "core_percent": {
-  "IR": {
-   "1024": 0.00781,
-   "2048": 0.01,
-   "4096": 0.0222,
-   "512": 0.00781,
-   "8192": 0.0222
+  "bar": "p99 under the deadline, overruns recorded, paced offline; the live soak confirms zero xruns. engine_commit moved from 87f3cb9 to a0a9cf0 on 2026-10-09 without re-measuring: P6 (the warm set) adds a thread and a document, not work on the audible path, and the render output is unchanged -- namchain's golden tests, recorded before it, still pass. See bench-results/2026-10-09-core-rules-vip/README.md section 6.; engine_commit moved from a0a9cf0 to df75c18 on 2026-10-09 without re-measuring: the commits in between are namchainctl's `cost` command and four fixes to namchain-warm-bench's switch arm -- a tool, a client and a bench, nothing on the audible path -- and the golden tests pass on the commit the device runs. See bench-results/2026-10-09-warm-bench-switch/README.md; engine_commit moved from df75c18 to 9f3cbb8 on 2026-10-09 without re-measuring: the change is the coexistence charge in admission and trimming, not in the rows -- the same code measures a unit either way, and the golden tests pass. See bench-results/2026-10-09-housekeeping-vip/README.md; engine_commit moved from 9f3cbb8 to 1b77d02 on 2026-10-09 without re-measuring: the commits between them price the warm set -- the coexistence charge and its failsafe -- and admission changes with them, not the rows, which the same code measures either way. The golden tests pass on the commit the device runs. See bench-results/2026-10-10-t11-fullload/README.md; engine_commit moved from 1b77d02 to ee4c53d on 2026-10-10 without re-measuring: the commit narrows the warm failsafe to a block over the deadline or a twentieth past 95%, which is admission policy and not a row -- the same code measures a unit either way, and the golden tests pass on the commit the device runs. See bench-results/2026-10-11-t11-warm/; engine_commit moved from ee4c53d to 894b67c on 2026-10-10 without re-measuring: the eight commits between them are P8 (lite_first's two-step publish, the compile moved off the control thread, the catch-up replay and its per-chain memory) and one test fix -- admission policy and where work runs, not a row. Nothing in them changes how a unit is rendered or how its cost is taken: the same code measures a unit either way, and the deploy ran the suite in the board's own container build (5/5 ctest, unit 372/372 green) before it installed. See bench-results/2026-10-10-t9-lite-first/",
+  "coexistence": {
+    "factors": {
+      "1": 1.25,
+      "2": 1.4
+    },
+    "measured": "2026-10-09",
+    "note": "T5, scripts/measure-housekeeping: the same rig at 0.410/0.559/0.685/0.735 with nothing warm, one warm document rendering on core 1, and two renderers (core 1 and 2), quiet and loaded 120 s arms. With nothing warm 0.735 holds the deadline (+1 block over it in the loaded arm); with one warm document 0.559 holds (+1) and 0.685 breaks (+72); with two, 0.559 holds (+3) and 0.685 breaks catastrophically (+3543, against +72 for one) -- the cliff is in the same place but 50x steeper past it. Factors are headroom over the knee: 0.8/0.64 = 1.25 for one warm document, and 1.4 for the second, the more conservative of the two readings because of how much worse the failure is. See bench-results/2026-10-09-housekeeping-vip/README.md"
   },
-  "NAM": {
-   "WaveNet": {
-    "full": 0.111,
-    "lite": 0.0333
-   }
+  "core_percent": {
+    "IR": {
+      "1024": 0.00781,
+      "2048": 0.01,
+      "4096": 0.0217,
+      "512": 0.00781,
+      "8192": 0.0222
+    },
+    "NAM": {
+      "WaveNet": {
+        "full": 0.111,
+        "lite": 0.0333
+      }
+    },
+    "node": {
+      "nc.delay": 0.00781,
+      "nc.eq.biquad": 0.00781,
+      "nc.gain": 0.00781,
+      "nc.input": 0.00781,
+      "nc.mix": 0.00781,
+      "nc.output": 0.00781,
+      "nc.split": 0.00781
+    }
   },
-  "node": {
-   "nc.delay": 0.00781,
-   "nc.eq.biquad": 0.00781,
-   "nc.gain": 0.00781,
-   "nc.input": 0.00781,
-   "nc.mix": 0.00781,
-   "nc.output": 0.00781,
-   "nc.split": 0.00781
+  "deadline_us": 1333.3333333333333,
+  "engine_commit": "d1aa45c",
+  "headroom": 0.8,
+  "host": "vip",
+  "input": {
+    "bytes": 8182024,
+    "file": "guitar-di.wav",
+    "note": "The signal every row above was measured with, and the one P4's first-sight measurement must use: costs are comparable only between units that rendered the same input. pedal-measure checks it before it writes a fragment.",
+    "sha256": "1afd0bae0d933e1c29a25579b9efd012a4b71d550120d026cee2aab4dac3f517"
+  },
+  "kernel": "7.0.0-1017-raspi-realtime-numaemu3-dmaidle1-qled2-trimmed",
+  "measured": "2026-12-08T22:35:55Z",
+  "quantum": 64,
+  "rate": 48000,
+  "sources": {
+    "IR.1024": {
+      "at_most": true,
+      "n": 128,
+      "overruns_at_n": 0,
+      "p99_at_n": 0.948,
+      "why": "--max 128 reached without a miss"
+    },
+    "IR.2048": {
+      "at_most": false,
+      "blocks_behind_at_n_plus_1": 1,
+      "n": 100,
+      "overruns_at_n": 94,
+      "overruns_at_n_plus_1": 1480,
+      "p99_at_n": 0.997,
+      "p99_at_n_plus_1": 1.005,
+      "p99_at_n_plus_2": 1.021
+    },
+    "IR.4096": {
+      "at_most": false,
+      "blocks_behind_at_n_plus_1": 1,
+      "n": 46,
+      "overruns_at_n": 38,
+      "overruns_at_n_plus_1": 2812,
+      "p99_at_n": 0.995,
+      "p99_at_n_plus_1": 1.021,
+      "p99_at_n_plus_2": 1.041
+    },
+    "IR.512": {
+      "at_most": true,
+      "n": 128,
+      "overruns_at_n": 0,
+      "p99_at_n": 0.475,
+      "why": "--max 128 reached without a miss"
+    },
+    "IR.8192": {
+      "at_most": false,
+      "blocks_behind_at_n_plus_1": 1,
+      "n": 45,
+      "overruns_at_n": 19,
+      "overruns_at_n_plus_1": 987,
+      "p99_at_n": 0.982,
+      "p99_at_n_plus_1": 1.003,
+      "p99_at_n_plus_2": 1.029
+    },
+    "NAM.WaveNet.full": {
+      "at_most": false,
+      "blocks_behind_at_n_plus_1": 1,
+      "n": 9,
+      "overruns_at_n": 194,
+      "overruns_at_n_plus_1": 1187,
+      "p99_at_n": 0.985,
+      "p99_at_n_plus_1": 1.102,
+      "p99_at_n_plus_2": 1.241
+    },
+    "NAM.WaveNet.lite": {
+      "at_most": false,
+      "blocks_behind_at_n_plus_1": 1,
+      "n": 30,
+      "overruns_at_n": 200,
+      "overruns_at_n_plus_1": 358,
+      "p99_at_n": 0.984,
+      "p99_at_n_plus_1": 1.017,
+      "p99_at_n_plus_2": 1.06
+    },
+    "node.nc.delay": {
+      "at_most": true,
+      "n": 128,
+      "overruns_at_n": 0,
+      "p99_at_n": 0.041,
+      "why": "--max 128 reached without a miss"
+    },
+    "node.nc.eq.biquad": {
+      "at_most": true,
+      "n": 128,
+      "overruns_at_n": 0,
+      "p99_at_n": 0.103,
+      "why": "--max 128 reached without a miss"
+    },
+    "node.nc.gain": {
+      "at_most": true,
+      "n": 128,
+      "overruns_at_n": 0,
+      "p99_at_n": 0.02,
+      "why": "--max 128 reached without a miss"
+    },
+    "node.nc.input": {
+      "at_most": true,
+      "n": 128,
+      "overruns_at_n": 0,
+      "p99_at_n": 0.011,
+      "why": "--max 128 reached without a miss"
+    },
+    "node.nc.mix": {
+      "at_most": true,
+      "n": 128,
+      "overruns_at_n": 0,
+      "p99_at_n": 0.024,
+      "why": "--max 128 reached without a miss"
+    },
+    "node.nc.output": {
+      "at_most": true,
+      "n": 128,
+      "overruns_at_n": 0,
+      "p99_at_n": 0.011,
+      "why": "--max 128 reached without a miss"
+    },
+    "node.nc.split": {
+      "at_most": true,
+      "n": 128,
+      "overruns_at_n": 0,
+      "p99_at_n": 0.031,
+      "why": "--max 128 reached without a miss"
+    }
+  },
+  "unknown": {
+    "IR": 0.1,
+    "NAM": 0.25,
+    "node": 0.05
   }
- },
- "deadline_us": 1333.3333333333333,
- "engine_commit": "894b67c",
- "headroom": 0.8,
- "coexistence": {
-  "factors": {
-   "1": 1.25,
-   "2": 1.4
-  },
-  "measured": "2026-10-09",
-  "note": "T5, scripts/measure-housekeeping: the same rig at 0.410/0.559/0.685/0.735 with nothing warm, one warm document rendering on core 1, and two renderers (core 1 and 2), quiet and loaded 120 s arms. With nothing warm 0.735 holds the deadline (+1 block over it in the loaded arm); with one warm document 0.559 holds (+1) and 0.685 breaks (+72); with two, 0.559 holds (+3) and 0.685 breaks catastrophically (+3543, against +72 for one) -- the cliff is in the same place but 50x steeper past it. Factors are headroom over the knee: 0.8/0.64 = 1.25 for one warm document, and 1.4 for the second, the more conservative of the two readings because of how much worse the failure is. See bench-results/2026-10-09-housekeeping-vip/README.md"
- },
- "host": "vip",
- "kernel": "7.0.0-1017-raspi-realtime-numaemu1-trimmed",
- "measured": "2026-10-08T09:22:07Z",
- "input": {
-  "file": "guitar-di.wav",
-  "bytes": 8182024,
-  "sha256": "1afd0bae0d933e1c29a25579b9efd012a4b71d550120d026cee2aab4dac3f517",
-  "note": "The signal every row above was measured with, and the one P4's first-sight measurement must use: costs are comparable only between units that rendered the same input. pedal-measure checks it before it writes a fragment."
- },
- "quantum": 64,
- "rate": 48000,
- "sources": {
-  "IR.1024": {
-   "at_most": true,
-   "n": 128,
-   "overruns_at_n": 0,
-   "p99_at_n": 0.956,
-   "why": "--max 128 reached without a miss"
-  },
-  "IR.2048": {
-   "at_most": false,
-   "blocks_behind_at_n_plus_1": 1,
-   "n": 100,
-   "overruns_at_n": 83,
-   "overruns_at_n_plus_1": 3237,
-   "p99_at_n": 0.998,
-   "p99_at_n_plus_1": 1.008,
-   "p99_at_n_plus_2": 1.021
-  },
-  "IR.4096": {
-   "at_most": false,
-   "blocks_behind_at_n_plus_1": 1,
-   "n": 45,
-   "overruns_at_n": 0,
-   "overruns_at_n_plus_1": 318,
-   "p99_at_n": 0.978,
-   "p99_at_n_plus_1": 1.001,
-   "p99_at_n_plus_2": 1.022
-  },
-  "IR.512": {
-   "at_most": true,
-   "n": 128,
-   "overruns_at_n": 0,
-   "p99_at_n": 0.479,
-   "why": "--max 128 reached without a miss"
-  },
-  "IR.8192": {
-   "at_most": false,
-   "blocks_behind_at_n_plus_1": 1,
-   "n": 45,
-   "overruns_at_n": 0,
-   "overruns_at_n_plus_1": 2026,
-   "p99_at_n": 0.987,
-   "p99_at_n_plus_1": 1.007,
-   "p99_at_n_plus_2": 1.034
-  },
-  "NAM.WaveNet.full": {
-   "at_most": false,
-   "blocks_behind_at_n_plus_1": 1,
-   "n": 9,
-   "overruns_at_n": 153,
-   "overruns_at_n_plus_1": 1185,
-   "p99_at_n": 0.974,
-   "p99_at_n_plus_1": 1.109,
-   "p99_at_n_plus_2": 1.249
-  },
-  "NAM.WaveNet.lite": {
-   "at_most": false,
-   "blocks_behind_at_n_plus_1": 1,
-   "n": 30,
-   "overruns_at_n": 149,
-   "overruns_at_n_plus_1": 256,
-   "p99_at_n": 0.959,
-   "p99_at_n_plus_1": 1.003,
-   "p99_at_n_plus_2": 1.048
-  },
-  "node.nc.delay": {
-   "at_most": true,
-   "n": 128,
-   "overruns_at_n": 0,
-   "p99_at_n": 0.041,
-   "why": "--max 128 reached without a miss"
-  },
-  "node.nc.eq.biquad": {
-   "at_most": true,
-   "n": 128,
-   "overruns_at_n": 0,
-   "p99_at_n": 0.103,
-   "why": "--max 128 reached without a miss"
-  },
-  "node.nc.gain": {
-   "at_most": true,
-   "n": 128,
-   "overruns_at_n": 0,
-   "p99_at_n": 0.02,
-   "why": "--max 128 reached without a miss"
-  },
-  "node.nc.input": {
-   "at_most": true,
-   "n": 128,
-   "overruns_at_n": 0,
-   "p99_at_n": 0.012,
-   "why": "--max 128 reached without a miss"
-  },
-  "node.nc.mix": {
-   "at_most": true,
-   "n": 128,
-   "overruns_at_n": 0,
-   "p99_at_n": 0.025,
-   "why": "--max 128 reached without a miss"
-  },
-  "node.nc.output": {
-   "at_most": true,
-   "n": 128,
-   "overruns_at_n": 0,
-   "p99_at_n": 0.011,
-   "why": "--max 128 reached without a miss"
-  },
-  "node.nc.split": {
-   "at_most": true,
-   "n": 128,
-   "overruns_at_n": 0,
-   "p99_at_n": 0.035,
-   "why": "--max 128 reached without a miss"
-  }
- },
- "unknown": {
-  "IR": 0.1,
-  "NAM": 0.25,
-  "node": 0.05
- }
 }

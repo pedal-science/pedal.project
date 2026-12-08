@@ -1,0 +1,25 @@
+namchain-warm-bench 0.1.0  measure
+unit:       IR.8192 -- YA ORNG 412 V30 421v-CNT, 8192 taps
+bar:        p99 under the deadline, overruns recorded (see the note in this mode's comment); quantum 64, deadline 1333 us, 30 s a point, cpu 2
+
+       n      p50 us      p99 us    p99.9 us      max us   p99 %dl  max %dl  overruns  behind  verdict
+scheduling: SCHED_FIFO priority 80, cpu 2
+      1         7.4       26.3       26.4       31.2       2.0      2.3        0       0  fits
+      2        14.8       52.4       52.8       57.0       3.9      4.3        0       0  fits
+      4        29.8      105.6      105.9      112.1       7.9      8.4        0       0  fits
+      8        59.9      212.4      223.1      251.4      15.9     18.9        0       0  fits
+     16       127.5      437.7      442.5      458.3      32.8     34.4        0       0  fits
+     32       280.5      917.9      927.8     1036.6      68.8     77.7        0       0  fits
+     64       599.9     1900.0     1907.7     1968.7     142.5    147.7     2812       1  MISSES
+     48       434.3     1405.1     1415.3     1603.8     105.4    120.3     2812       1  MISSES
+     40       356.7     1157.6     1162.5     1174.2      86.8     88.1        0       0  fits
+     44       395.4     1284.0     1300.6     1482.3      96.3    111.2       13       1  fits*
+     46       412.3     1337.8     1343.9     1417.0     100.3    106.3      987       1  MISSES
+     45       405.3     1309.0     1328.3     1528.3      98.2    114.6       19       1  fits*
+     47       422.7     1372.5     1378.4     1447.0     102.9    108.5     2812       1  MISSES
+     43       381.3     1250.5     1265.5     1447.0      93.8    108.5       11       1  fits*
+     49       441.1     1434.9     1440.0     1450.8     107.6    108.8     2812       1  MISSES
+
+n = 45: 45 copies of this unit keep their p99 under the deadline on cpu 2. One unit costs 1/n = 0.0222 of a core.
+    D7's stricter bar (zero overruns too) would say n = 40: 1/n = 0.025. The overrun count at the edge is not monotone in n; see the note at the top.
+fragment: {"unit":"IR.8192","core_percent":0.0222,"bar":"p99","quantum":64,"deadline_us":1333.333,"sources":{"n":45,"p99_at_n":0.982,"overruns_at_n":19,"p99_at_n_plus_1":1.003,"overruns_at_n_plus_1":987,"p99_at_n_plus_2":1.029,"blocks_behind_at_n_plus_1":1,"at_most":false},"curve":[{"n":1,"p50":7.371,"p99":26.314,"p999":26.426,"max":31.185,"p99_fraction":0.020,"overruns":0,"behind":0,"pass":true,"strict":true},{"n":2,"p50":14.815,"p99":52.426,"p999":52.796,"max":56.962,"p99_fraction":0.039,"overruns":0,"behind":0,"pass":true,"strict":true},{"n":4,"p50":29.815,"p99":105.610,"p999":105.869,"max":112.147,"p99_fraction":0.079,"overruns":0,"behind":0,"pass":true,"strict":true},{"n":8,"p50":59.926,"p99":212.387,"p999":223.091,"max":251.424,"p99_fraction":0.159,"overruns":0,"behind":0,"pass":true,"strict":true},{"n":16,"p50":127.499,"p99":437.700,"p999":442.496,"max":458.292,"p99_fraction":0.328,"overruns":0,"behind":0,"pass":true,"strict":true},{"n":32,"p50":280.534,"p99":917.918,"p999":927.844,"max":1036.639,"p99_fraction":0.688,"overruns":0,"behind":0,"pass":true,"strict":true},{"n":40,"p50":356.719,"p99":1157.601,"p999":1162.545,"max":1174.175,"p99_fraction":0.868,"overruns":0,"behind":0,"pass":true,"strict":true},{"n":43,"p50":381.274,"p99":1250.490,"p999":1265.526,"max":1446.951,"p99_fraction":0.938,"overruns":11,"behind":1,"pass":true,"strict":false},{"n":44,"p50":395.367,"p99":1284.045,"p999":1300.581,"max":1482.283,"p99_fraction":0.963,"overruns":13,"behind":1,"pass":true,"strict":false},{"n":45,"p50":405.256,"p99":1309.045,"p999":1328.267,"max":1528.283,"p99_fraction":0.982,"overruns":19,"behind":1,"pass":true,"strict":false},{"n":46,"p50":412.330,"p99":1337.821,"p999":1343.859,"max":1417.006,"p99_fraction":1.003,"overruns":987,"behind":1,"pass":false,"strict":false},{"n":47,"p50":422.663,"p99":1372.526,"p999":1378.432,"max":1447.006,"p99_fraction":1.029,"overruns":2812,"behind":1,"pass":false,"strict":false},{"n":48,"p50":434.330,"p99":1405.099,"p999":1415.284,"max":1603.764,"p99_fraction":1.054,"overruns":2812,"behind":1,"pass":false,"strict":false},{"n":49,"p50":441.107,"p99":1434.858,"p999":1440.007,"max":1450.840,"p99_fraction":1.076,"overruns":2812,"behind":1,"pass":false,"strict":false},{"n":64,"p50":599.920,"p99":1899.965,"p999":1907.742,"max":1968.742,"p99_fraction":1.425,"overruns":2812,"behind":1,"pass":false,"strict":false}]}

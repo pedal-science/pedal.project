@@ -1,0 +1,21 @@
+namchain-warm-bench 0.1.0  measure
+unit:       NAM.WaveNet.full -- Ampeg VT-40 - Vol 4, Bass 6, Mid 5, Treble 8, M160, full, no cab
+bar:        p99 under the deadline, overruns recorded (see the note in this mode's comment); quantum 64, deadline 1333 us, 30 s a point, cpu 2
+
+       n      p50 us      p99 us    p99.9 us      max us   p99 %dl  max %dl  overruns  behind  verdict
+scheduling: SCHED_FIFO priority 80, cpu 2
+      1        76.4       82.5       85.0       91.3       6.2      6.8        0       0  fits
+      2       157.5      178.2      219.6      291.9      13.4     21.9        0       0  fits
+      4       327.6      362.4      375.9      440.8      27.2     33.1        0       0  fits
+      8       880.7     1160.2     1274.5     1604.2      87.0    120.3       14       1  fits*
+     16      2050.8     2559.7     2696.2     2768.4     192.0    207.6    22500   12901  MISSES
+     12      1473.9     1840.9     1943.8     2305.2     138.1    172.9    22500    3025  MISSES
+     10      1179.0     1468.7     1540.4     1562.6     110.2    117.2     1187       1  MISSES
+      9      1026.4     1313.1     1447.3     1742.2      98.5    130.7      194       1  fits*
+     11      1325.9     1655.0     1737.6     1758.8     124.1    131.9     9144     462  MISSES
+      7       727.7      933.0     1106.1     1284.4      70.0     96.3        0       0  fits
+     13      1616.2     2015.6     2115.7     2276.4     151.2    170.7    22500    5456  MISSES
+
+n = 9: 9 copies of this unit keep their p99 under the deadline on cpu 2. One unit costs 1/n = 0.111 of a core.
+    D7's stricter bar (zero overruns too) would say n = 7: 1/n = 0.143. The overrun count at the edge is not monotone in n; see the note at the top.
+fragment: {"unit":"NAM.WaveNet.full","core_percent":0.111,"bar":"p99","quantum":64,"deadline_us":1333.333,"sources":{"n":9,"p99_at_n":0.985,"overruns_at_n":194,"p99_at_n_plus_1":1.102,"overruns_at_n_plus_1":1187,"p99_at_n_plus_2":1.241,"blocks_behind_at_n_plus_1":1,"at_most":false},"curve":[{"n":1,"p50":76.351,"p99":82.462,"p999":84.980,"max":91.332,"p99_fraction":0.062,"overruns":0,"behind":0,"pass":true,"strict":true},{"n":2,"p50":157.498,"p99":178.183,"p999":219.571,"max":291.922,"p99_fraction":0.134,"overruns":0,"behind":0,"pass":true,"strict":true},{"n":4,"p50":327.588,"p99":362.384,"p999":375.883,"max":440.845,"p99_fraction":0.272,"overruns":0,"behind":0,"pass":true,"strict":true},{"n":7,"p50":727.658,"p99":933.044,"p999":1106.116,"max":1284.393,"p99_fraction":0.700,"overruns":0,"behind":0,"pass":true,"strict":true},{"n":8,"p50":880.711,"p99":1160.169,"p999":1274.464,"max":1604.219,"p99_fraction":0.870,"overruns":14,"behind":1,"pass":true,"strict":false},{"n":9,"p50":1026.394,"p99":1313.077,"p999":1447.260,"max":1742.237,"p99_fraction":0.985,"overruns":194,"behind":1,"pass":true,"strict":false},{"n":10,"p50":1179.023,"p99":1468.723,"p999":1540.425,"max":1562.592,"p99_fraction":1.102,"overruns":1187,"behind":1,"pass":false,"strict":false},{"n":11,"p50":1325.910,"p99":1654.981,"p999":1737.628,"max":1758.849,"p99_fraction":1.241,"overruns":9144,"behind":462,"pass":false,"strict":false},{"n":12,"p50":1473.926,"p99":1840.884,"p999":1943.754,"max":2305.211,"p99_fraction":1.381,"overruns":22500,"behind":3025,"pass":false,"strict":false},{"n":13,"p50":1616.167,"p99":2015.570,"p999":2115.661,"max":2276.363,"p99_fraction":1.512,"overruns":22500,"behind":5456,"pass":false,"strict":false},{"n":16,"p50":2050.769,"p99":2559.651,"p999":2696.242,"max":2768.409,"p99_fraction":1.920,"overruns":22500,"behind":12901,"pass":false,"strict":false}]}
