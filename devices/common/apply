@@ -47,7 +47,11 @@ pack=$(mktemp -d); trap 'rm -rf "$pack"' EXIT
 while IFS=$'\t' read -r src dst; do
   mkdir -p "$pack/rootfs$(dirname "$dst")"; cp -p "$src" "$pack/rootfs$dst"
 done < <(rootfs_files)
-COPYFILE_DISABLE=1 tar -C "$pack" --no-xattrs --no-mac-metadata -cf - rootfs \
+# No extended attributes either way; macOS's bsdtar also needs telling to leave out its resource
+# forks (and COPYFILE_DISABLE its ._ files), an option GNU tar on piv does not know.
+tar_opts=(--no-xattrs)
+tar --version 2>/dev/null | grep -q bsdtar && tar_opts+=(--no-mac-metadata)
+COPYFILE_DISABLE=1 tar -C "$pack" "${tar_opts[@]}" -cf - rootfs \
   | dev "mkdir -p '$stage' && tar -C '$stage' -xf -"
 
 log "applying $commit${dry:+ (dry run)}"

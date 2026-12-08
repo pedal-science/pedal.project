@@ -27,7 +27,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [[ -d $ROOT/devices/$HOST ]] || { echo "components-lock: no devices/$HOST" >&2; exit 2; }
 LOCKFILE=$ROOT/devices/$HOST/components.lock
 REL=devices/$HOST/components.lock
-SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST")
+# The keepalive ends a session the WiFi has dropped within ~15 s, rather than waiting forever with
+# the script half sent (devices/common/lib.sh does the same).
+SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$HOST")
 
 live=$("${SSH[@]}" bash -s <<'REMOTE'
 set -euo pipefail
