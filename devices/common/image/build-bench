@@ -14,7 +14,8 @@ cd "$SRC"
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS=$FLAGS" \
   -DNAMCHAIN_BUILD_TESTS=OFF -DNAMCHAIN_BUILD_TOOLS=ON > "$LOGS/bench-configure.log" 2>&1 \
   || { tail -30 "$LOGS/bench-configure.log" >&2; exit 1; }
-grep -q 'A2 planar NEON:  ON' "$LOGS/bench-configure.log" || die "planar NEON kernels are off"
+# "A2 planar NEON:  ON" until namchain 0c1a6d8 (2026-11-03), "A2 planar:  ON (NEON)" since (as build-namchain).
+grep -qE 'A2 planar NEON: +ON|A2 planar: +ON \(NEON\)' "$LOGS/bench-configure.log" || die "planar NEON kernels are off"
 cmake --build build --target namchain-warm-bench -j"$(nproc)" > "$LOGS/bench-build.log" 2>&1 \
   || { tail -40 "$LOGS/bench-build.log" >&2; exit 1; }
 mkdir -p "$LOGS/bin"

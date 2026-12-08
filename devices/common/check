@@ -139,6 +139,10 @@ fi
 # cost (D8), which is why this is the check that says so.
 cost="$DEV_DIR/rootfs/etc/namchain/cost.json"
 engine_rev=$(dev "sed -n 's/^rev=//p' /opt/namchain/current/MANIFEST 2>/dev/null" | tr -d '[:space:]' || true)
+# An engine the card's image built says rev=image; its commit= line is what it is.
+if [[ $engine_rev == image ]]; then
+  engine_rev=$(dev "sed -n 's/^commit=//p' /opt/namchain/current/MANIFEST 2>/dev/null" | tr -d '[:space:]' | cut -c1-7 || true)
+fi
 if [[ -f $cost ]]; then
   log "cost table: devices/$DEV_NAME against what $DEV_HOST runs"
   kernel=$(dev "uname -r" | tr -d '[:space:]' || true)

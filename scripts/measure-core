@@ -47,7 +47,9 @@ done
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HERE="$ROOT/devices/$HOST"
-NC="$(cd "$ROOT/.." && pwd)/namchain"
+# The engine the bench is built from: the namchain checkout beside this one, or NAMCHAIN=<dir> -- a
+# worktree at the commit the device runs, since the table is that engine's and the checkout may be ahead.
+NC=${NAMCHAIN:-"$(cd "$ROOT/.." && pwd)/namchain"}
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 OUT=${OUT:-$ROOT/build/$HOST/measure/$STAMP}
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)   # absolute: the rigs it writes name files by full path

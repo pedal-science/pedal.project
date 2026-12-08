@@ -9,7 +9,7 @@ export_tree() {
     # Tracked and untracked-but-not-ignored files that exist (a deleted tracked file is gone).
     git -C "$repo" ls-files -z -c -o --exclude-standard \
       | while IFS= read -r -d '' f; do [[ -e $repo/$f || -L $repo/$f ]] && printf '%s\0' "$f"; done \
-      | tar -C "$repo" --null -T - --no-recursion -cf - | tar -xf - -C "$dest"
+      | tar -C "$repo" --null --no-recursion -T - -cf - | tar -xf - -C "$dest"
     rev=HEAD
   else
     git -C "$repo" archive "$rev" | tar -xf - -C "$dest"
